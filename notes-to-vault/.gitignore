@@ -1,0 +1,5 @@
+__pycache__/
+.DS_Store
+# personal: Notes folder names, and this machine's paths
+folder-tags.md
+n2v/local_config.py
