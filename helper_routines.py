@@ -5,6 +5,7 @@ import re
 import os
 import sys
 import glob
+import functools
 import ntpath
 
 from os import listdir
@@ -23,17 +24,16 @@ def quotePathForShell(thePath):
     return '"' + thePath.replace('"', '\\"').replace('$', '\\$').replace('`', '\\`') + '"'
 
 def stripEmptyTailLines(lines):
-    while lines[-1].strip() == "":
+    while lines and lines[-1].strip() == "":
       del lines[-1]
 
 def getNotesFileNames(notesPath):
-    fse = sys.getfilesystemencoding()
-    theList = [unicode(ntpath.basename(x), fse) for x in glob.glob(os.path.normpath(notesPath) + "/*.md")]
+    theList = [ntpath.basename(x) for x in glob.glob(os.path.normpath(notesPath) + "/*.md")]
 
     # this is just to give AN order to the list (instead of undefined or random)
     # note that "note-2.md" comes before "note.md"
     locale.setlocale(locale.LC_ALL, 'en_US.UTF-8') # vary depending on your lang/locale
-    return sorted(theList,cmp=locale.strcoll)
+    return sorted(theList, key=functools.cmp_to_key(locale.strcoll))
 
 
 def getFileNames(path):
@@ -44,16 +44,15 @@ def getFileNames(path):
     # this is just to give AN order to the list (instead of undefined or random)
     # note that "note-2.md" comes before "note.md"
     locale.setlocale(locale.LC_ALL, 'en_US.UTF-8') # vary depending on your lang/locale
-    return sorted(theList,cmp=locale.strcoll)
+    return sorted(theList, key=functools.cmp_to_key(locale.strcoll))
 
 def getAttachmentsDirectoryNames(notesPath):
-    fse = sys.getfilesystemencoding()
-    theList = [unicode(ntpath.basename(os.path.normpath(x)), fse) for x in glob.glob(os.path.normpath(notesPath) + "/*/")]
+    theList = [ntpath.basename(os.path.normpath(x)) for x in glob.glob(os.path.normpath(notesPath) + "/*/")]
 
     # this is just to give AN order to the list (instead of undefined or random)
     # note that "note-2.md" comes before "note.md"
     locale.setlocale(locale.LC_ALL, 'en_US.UTF-8') # vary depending on your lang/locale
-    return sorted(theList,cmp=locale.strcoll)
+    return sorted(theList, key=functools.cmp_to_key(locale.strcoll))
 
 def checkPath(notesPath):
     if not os.path.exists(notesPath):
@@ -86,7 +85,7 @@ def access_date(path_to_file):
 
 def remove_accents(input_str):
     nfkd_form = unicodedata.normalize('NFKD', input_str)
-    only_ascii = nfkd_form.encode('ASCII', 'ignore')
+    only_ascii = nfkd_form.encode('ASCII', 'ignore').decode('ASCII')
     return only_ascii
 
 escapements = [
@@ -337,7 +336,7 @@ def sanitizeFileName(filename):
 
 
     # remove accents
-    filename = unicode(remove_accents(filename))
+    filename = remove_accents(filename)
 
     # TODO must make some of these substitutions case-insensitive
     filename = wordSubstitutions(filename)
@@ -462,61 +461,80 @@ def changeNoteNameAssetDirNameAndAssetsLinks(actuallyChange, verbose, notesPath,
             call(command, shell=True)
 
 
-def wrapNoteInTagLineAndFooter(actuallyChange, noteFilePath):
-    try:
-        needsTagLine = False
-        needsFooter = False
-        with codecs.open(noteFilePath, 'r', encoding='utf-8') as file:
+# The vault's layout since Dec 2026, for FSNotes: the first line is the title ("# Title"), and the
+# tags are the last line ("#a #b"), with no newline after them. Until then the tags were on the
+# first line ("tags: #a #b") and the title on the second; the functions below read both.
+TAG_LINE_RE = re.compile(r"^#[^\s#]\S*(?:[ \t]+#[^\s#]\S*)*[ \t]*$")
 
+
+def titleLineIndex(lines):
+    """Index of the title line: 0, or 1 in a note still in the old layout."""
+    return 1 if lines and lines[0].startswith("tags:") and len(lines) > 1 else 0
+
+
+def wrapNoteInTagLineAndFooter(actuallyChange, noteFilePath):
+    """Gives a note the vault's layout: adds the "___ / created: … modified: …" footer if it is
+    missing, and moves an old-style "tags: …" first line to the end. A note without tags gets no
+    tags line (FSNotes adds one when a tag is dragged onto the note). The file's dates are kept.
+    Returns True if the note needed a change."""
+    try:
+        with codecs.open(noteFilePath, 'r', encoding='utf-8') as file:
             lines = file.read().splitlines()
             file.close()
 
+        stripEmptyTailLines(lines)
+
+        tags = []
+        needsTagLine = False
+        if lines and lines[0].startswith("tags:"):
+            tags = lines[0][5:].split()
+            del lines[0]
+            needsTagLine = True
+        elif lines and TAG_LINE_RE.match(lines[-1]):
+            tags = lines[-1].split()
+            del lines[-1]
+            stripEmptyTailLines(lines)
+        suggested = None
+        if lines and lines[-1].startswith("Suggested tags:"):     # notes imported from Apple Notes
+            suggested = lines.pop()
             stripEmptyTailLines(lines)
 
-            tag_line = lines[0]
+        theCreationDate = math.floor(creation_date(noteFilePath))
+        theModificationDate = math.floor(modification_date(noteFilePath))
+        theAccessDate = math.floor(access_date(noteFilePath))
 
-            if tag_line.find("tags:") == -1:
-              needsTagLine = True
-              lines.insert(0, "tags: ")
+        # an Evernote-era footer ("created: … modified: …") or the provenance lines of a note
+        # imported from Apple Notes ("Imported from Apple Notes on … · created …")
+        needsFooter = not any("created: " in l or l.startswith(("Imported from Apple Notes", "Also saved in Apple Notes"))
+                              for l in lines[-4:])
+        if needsFooter:
+            lines.append("")
+            lines.append("___")
+            lines.append("created: " + str(datetime.utcfromtimestamp(theCreationDate)) + " modified: " + str(datetime.utcfromtimestamp(theModificationDate)))
 
-            #print(noteFilePath + " > " + tag_line)
-            theCreationDate = math.floor(creation_date(noteFilePath))
-            theModificationDate = math.floor(modification_date(noteFilePath))
-            theAccessDate = math.floor(access_date(noteFilePath))
+        text = "\n".join(lines)
+        if suggested:
+            text += "\n\n" + suggested
+        if tags:
+            text += ("\n" if suggested else "\n\n") + " ".join(tags)
 
-            last_line = lines[-1]
-            if last_line.find("created: ") == -1:
-                needsFooter = True
-                theCreationDate = math.floor(creation_date(noteFilePath))
-                theModificationDate = math.floor(modification_date(noteFilePath))
-                theAccessDate = math.floor(access_date(noteFilePath))
-
-                lines.append("")
-                lines.append("___")
-                lines.append("created: "  + str(datetime.utcfromtimestamp(theCreationDate)) + " modified: " + str(datetime.utcfromtimestamp(theModificationDate)))
-
-
+        if needsTagLine or needsFooter:
             if actuallyChange:
-                if needsTagLine or needsFooter:
-                    with codecs.open(noteFilePath, 'w', encoding='utf-8') as fileW:
-                        fileW.write("\n".join(lines))
-                        fileW.close()
-                        os.utime(noteFilePath,(theAccessDate, theModificationDate))
+                with codecs.open(noteFilePath, 'w', encoding='utf-8') as fileW:
+                    fileW.write(text)
+                    fileW.close()
+                os.utime(noteFilePath, (theAccessDate, theModificationDate))
             else:
-                if needsTagLine or needsFooter:
-                    print(noteFilePath)
+                print(noteFilePath)
+            return True
+        return False
 
-            if needsTagLine or needsFooter:
-                return True
-            else:
-                return False
+    except Exception as e:
+        print("ERROR: " + str(e))
 
-    except Exception, e:
-        print("ERROR: " + str(e) )
-
-from slugify import slugify
 
 def mySlugify(input):
+    from slugify import slugify   # python-slugify; imported here so the other helpers work without it
     input = slugify(input, stopwords=['the','The','a','A','an','An'], lowercase=False)
     input = re.sub("http-www-", "", input, flags=re.IGNORECASE)
     input = re.sub("https-www-", "", input, flags=re.IGNORECASE)

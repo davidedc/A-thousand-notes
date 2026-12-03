@@ -43,11 +43,12 @@ for noteFileName in notesFileNames:
 
             stripEmptyTailLines(lines)
 
-            createdUpdated_line = lines[-1]
+            # the footer line: the last line, or (since tags moved to the end) the last one above the tags
+            createdUpdated_line = next((l for l in reversed(lines[-4:]) if l.startswith("created:")), lines[-1])
 
             if createdUpdated_line.find("created:") == -1:
-                print "ERROR: there should be created: in " + noteFileName + " found instead: >" + createdUpdated_line + "<"
-                print noteFileName + " > " + createdUpdated_line
+                print("ERROR: there should be created: in " + noteFileName + " found instead: >" + createdUpdated_line + "<")
+                print(noteFileName + " > " + createdUpdated_line)
             else:
                 theSplit = createdUpdated_line.split(" ")
                 #print(theSplit)
@@ -70,5 +71,5 @@ for noteFileName in notesFileNames:
                 call(command, shell=True)
 
 
-    except Exception, e:
+    except Exception as e:
         print("ERROR: " + str(e) )

@@ -31,7 +31,7 @@ fse = sys.getfilesystemencoding()
 for f in args.imageFiles:
     print(f)
 
-    eachImageFileName = unicode(ntpath.basename(os.path.normpath(f)), fse)
+    eachImageFileName = ntpath.basename(os.path.normpath(f))
     if eachImageFileName == ".DS_Store":
         continue
     

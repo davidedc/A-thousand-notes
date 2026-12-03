@@ -36,5 +36,5 @@ for noteFileName in notesFileNames:
                     fileW.write(data_new)
                     fileW.close()
                     #raw_input("Press Enter to continue...")
-    except Exception, e:
+    except Exception as e:
         print("ERROR: " + str(e) )

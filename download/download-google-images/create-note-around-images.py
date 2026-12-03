@@ -26,7 +26,7 @@ imagesPath = os.path.join(args.path, '') # add trailing slash if it's not there
 imageFiles = getFileNames(imagesPath)
 
 fse = sys.getfilesystemencoding()
-imagesDirectoryName = unicode(ntpath.basename(os.path.normpath(imagesPath)), fse)
+imagesDirectoryName = ntpath.basename(os.path.normpath(imagesPath))
 
 #print(imagesDirectoryName)
 

@@ -20,8 +20,8 @@ do
 
     if [ -d "$srcPath/assets/$filenameWithoutExtension" ] 
     then
-        echo python change-note-name-asset-dir-name-and-assets-links.py "$srcPath" -f -o "$filenameWithoutExtension" -n "$filenameWithoutExtension" -p "$destPath"
-        python change-note-name-asset-dir-name-and-assets-links.py "$srcPath" -f -o "$filenameWithoutExtension" -n "$filenameWithoutExtension" -p "$destPath"
+        echo python3 change-note-name-asset-dir-name-and-assets-links.py "$srcPath" -f -o "$filenameWithoutExtension" -n "$filenameWithoutExtension" -p "$destPath"
+        python3 change-note-name-asset-dir-name-and-assets-links.py "$srcPath" -f -o "$filenameWithoutExtension" -n "$filenameWithoutExtension" -p "$destPath"
         mkdir -p "$destPath/assets/"
         mv "$srcPath/assets/$filenameWithoutExtension" "$destPath/assets/"
     fi

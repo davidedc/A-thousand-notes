@@ -1,6 +1,7 @@
 # coding=utf-8
 
 from helper_routines import creation_date
+from helper_routines import titleLineIndex
 from helper_routines import modification_date
 from helper_routines import access_date
 from helper_routines import checkPath
@@ -15,7 +16,7 @@ import math
 import re
 
 
-notesPath = sys.argv[1]
+notesPath = os.path.join(sys.argv[1], '')  # add trailing slash if it's not there
 checkPath(notesPath)
 
 notesFileNames = getNotesFileNames(notesPath)
@@ -30,14 +31,14 @@ for noteFileName in notesFileNames:
             lines = file.read().splitlines()
             file.close()
 
-            tag_line = lines[1]
+            title_line = lines[titleLineIndex(lines)]
 
 
-            m = re.search(r'\d$', tag_line)
+            m = re.search(r'\d$', title_line)
             # if the string ends in digits m will be a Match object, or None otherwise.
             if m is not None:
-                print noteFileName + " title: >" + tag_line + "<"
+                print(noteFileName + " title: >" + title_line + "<")
 
 
-    except Exception, e:
+    except Exception as e:
         print("ERROR: " + str(e) )

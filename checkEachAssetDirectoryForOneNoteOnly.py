@@ -31,14 +31,14 @@ for eachDirectory in attachmentsDirectoryNames:
     # directoryAsFoundInMd = unicode("![](" + urllib.quote(eachDirectory.encode('utf8')))
     eachDirectory = bearEscapeDirectoryName(eachDirectory)
 
-    directoryAsFoundInMd = unicode("![](" + eachDirectory + "/")
+    directoryAsFoundInMd = str("![](" + eachDirectory + "/")
 
     noteFilePath = notesPath + "/" + originalDirectoryName + ".md"
     try:
         with codecs.open(noteFilePath, 'r', encoding='utf-8') as file:
             data = file.read()
             file.close()
-            if data.find(unicode("![")) == -1:
+            if data.find(str("![")) == -1:
                 print("")
                 print(directoryAsFoundInMd)
                 print("counter: " + str(counter))
@@ -74,7 +74,7 @@ for eachDirectory in attachmentsDirectoryNames:
             with codecs.open(noteFilePath, encoding='utf-8') as file:
                 data = file.read()
                 file.close()
-                if data.find(unicode("![")) == -1:
+                if data.find(str("![")) == -1:
                     print("####### the file " + noteFilePath +" exists but does not contain ANY link")
                 else:
                     print("####### the file " + noteFilePath +" exists - some escaping is wrong")

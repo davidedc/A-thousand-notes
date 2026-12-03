@@ -14,6 +14,7 @@ import codecs
 
 from subprocess import call
 import re
+from urllib.parse import unquote
 import string
 
 import argparse
@@ -36,6 +37,11 @@ NOTES_ABSOLUTE_PATH = "file://" + os.path.abspath(notesPath) + "/"
 ASSETS_ABSOLUTE_PATH = NOTES_ABSOLUTE_PATH + "assets/"
 
 notesFileNames = getNotesFileNames(notesPath)
+# only the note with the same name as an assets folder may link into it: look it up directly
+# instead of going through every note for every folder and every file (hours on 35k notes)
+notesByLowerName = {}
+for name in notesFileNames:
+    notesByLowerName.setdefault(name[:-3].lower(), []).append(name)
 attachmentsDirectoryNames = getAttachmentsDirectoryNames(assetsPath)
 
 print(notesPath)
@@ -81,16 +87,13 @@ for eachDirectory in attachmentsDirectoryNames:
     eachDirectory_bearEscaped = bearEscapeDirectoryName(eachDirectory)
     eachDirectory_bearEscaped_lower = eachDirectory_bearEscaped.lower()
 
-    plainReferencesToDirectory = unicode("![](assets/" + eachDirectory_bearEscaped + "/")
+    plainReferencesToDirectory = str("![](assets/" + eachDirectory_bearEscaped + "/")
     plainReferencesToDirectory_lower = plainReferencesToDirectory.lower()
 
     referencesToDirectoryCount = 0
     notesPointingToDir = []
 
-    for noteFileName in notesFileNames:
-
-        if noteFileName[:-3].lower() != eachDirectory.lower():
-            continue
+    for noteFileName in notesByLowerName.get(eachDirectory.lower(), []):
 
         #if noteFileName.lower().find(eachDirectoryStem.lower()) == -1:
         #    continue
@@ -125,6 +128,10 @@ for eachDirectory in attachmentsDirectoryNames:
                     notesPointingToDir.append(noteFileName)
                     referencesToDirectoryCount = referencesToDirectoryCount + 1
 
+            # any other link form (alt text, title, HTML, percent-encoding): the folder's path appears in the note
+            if noteFileName not in notesPointingToDir and ("assets/" + eachDirectory + "/").lower() in unquote(data_lower):
+                notesPointingToDir.append(noteFileName)
+                referencesToDirectoryCount = referencesToDirectoryCount + 1
 
 
     if referencesToDirectoryCount == 0:
@@ -163,16 +170,7 @@ for eachDirectory in attachmentsDirectoryNames:
             howManyFilesPointToAsset = 0
             notesPointingToAsset = []
 
-            for noteFileName in notesFileNames:
-
-
-                noteFileNameStem = noteFileName[:-3].rstrip().rstrip(string.digits).rstrip()
-
-                #print("checking with note: >" + noteFileNameStem.lower() + "<  >" + eachDirectoryStem.lower() + "<")
-
-
-                if noteFileName[:-3].lower() != eachDirectory.lower():
-                    continue
+            for noteFileName in notesByLowerName.get(eachDirectory.lower(), []):
 
                 #if noteFileNameStem.lower() != eachDirectoryStem.lower():
                 #    continue
@@ -230,6 +228,10 @@ for eachDirectory in attachmentsDirectoryNames:
                             notesPointingToAsset.append(noteFileName)
                             howManyFilesPointToAsset = howManyFilesPointToAsset + 1
 
+                    # any other link form (alt text, title, plain link, percent-encoding): the file's path appears in the note
+                    if noteFileName not in notesPointingToAsset and ("assets/" + eachDirectory + "/" + assetFile).lower() in unquote(data_lower):
+                        notesPointingToAsset.append(noteFileName)
+                        howManyFilesPointToAsset = howManyFilesPointToAsset + 1
 
 
             if howManyFilesPointToAsset == 0:
@@ -365,7 +367,7 @@ for eachDirectory in attachmentsDirectoryNames:
 
  
 
-                    except Exception, e:
+                    except Exception as e:
                         print("ERROR: " + str(e) )
             elif howManyFilesPointToAsset == 1:
                 if args.fix_assets_references:
@@ -395,7 +397,7 @@ for eachDirectory in attachmentsDirectoryNames:
                                     #raw_input("Press Enter to continue...")
 
 
-                    except Exception, e:
+                    except Exception as e:
                         print("ERROR: " + str(e) )
 
 

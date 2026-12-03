@@ -53,7 +53,7 @@ for eachDirectory in attachmentsDirectoryNames:
     eachDirectory_bearEscaped = bearEscapeDirectoryName(eachDirectory)
     eachDirectory_bearEscaped_lower = eachDirectory_bearEscaped.lower()
 
-    plainReferencesToDirectory = unicode("![](" + eachDirectory_bearEscaped + "/")
+    plainReferencesToDirectory = str("![](" + eachDirectory_bearEscaped + "/")
     plainReferencesToDirectory_lower = plainReferencesToDirectory.lower()
 
     referencesToDirectoryCount = 0
@@ -337,7 +337,7 @@ for eachDirectory in attachmentsDirectoryNames:
 
  
 
-                    except Exception, e:
+                    except Exception as e:
                         print("ERROR: " + str(e) )
             elif howManyFilesPointToAsset == 1:
                 if FIX_ASSETS_REFERENCES:
@@ -367,7 +367,7 @@ for eachDirectory in attachmentsDirectoryNames:
                                     #raw_input("Press Enter to continue...")
 
 
-                    except Exception, e:
+                    except Exception as e:
                         print("ERROR: " + str(e) )
 
 

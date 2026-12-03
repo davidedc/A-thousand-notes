@@ -34,7 +34,7 @@ for eachDirectory in attachmentsDirectoryNames:
     # directoryAsFoundInMd = unicode("![](" + urllib.quote(eachDirectory.encode('utf8')))
     eachDirectory = bearEscapeDirectoryName(eachDirectory)
 
-    directoryAsFoundInMd = unicode("![](" + eachDirectory + "/")
+    directoryAsFoundInMd = str("![](" + eachDirectory + "/")
 
     howManyFilesPointToDir = 0
     notesPointingToDir = []
@@ -64,7 +64,7 @@ for eachDirectory in attachmentsDirectoryNames:
 
         for assetFile in assetsFiles:
             #print("      " + assetFile)
-            assetAsFoundInMd = unicode("![](" + eachDirectory + "/" + bearEscapeDirectoryName(assetFile) + ")")
+            assetAsFoundInMd = str("![](" + eachDirectory + "/" + bearEscapeDirectoryName(assetFile) + ")")
 
             howManyFilesPointToAsset = 0
             notesPointingToAsset = []
@@ -84,7 +84,7 @@ for eachDirectory in attachmentsDirectoryNames:
                 print("      ERROR: counter: " + str(howManyFilesPointToAsset) + " " + assetFile)
             elif howManyFilesPointToAsset == 1:
                 noteFileName = re.sub('\.md$', '', notesPointingToAsset[0])
-                print(u"      ✓ " + unicode(assetFile) + u" in " + unicode(noteFileName))
+                print(u"      ✓ " + str(assetFile) + u" in " + str(noteFileName))
 
                 if FIX_DIRECTORIES:
                     newDirPath = notesPath + noteFileName
@@ -104,7 +104,7 @@ for eachDirectory in attachmentsDirectoryNames:
                             data = file.read()
                             file.close()
 
-                            assetLinkAsItShouldBe = unicode("![](" + bearEscapeDirectoryName(noteFileName) + "/" + bearEscapeDirectoryName(assetFile) + ")")
+                            assetLinkAsItShouldBe = str("![](" + bearEscapeDirectoryName(noteFileName) + "/" + bearEscapeDirectoryName(assetFile) + ")")
 
 
                             #insensitive_re = re.compile(re.escape(assetAsFoundInMd), re.IGNORECASE)
@@ -115,7 +115,7 @@ for eachDirectory in attachmentsDirectoryNames:
                                 fileW.write(data)
                                 fileW.close()
                                 #raw_input("Press Enter to continue...")
-                    except Exception, e:
+                    except Exception as e:
                         print("ERROR: " + str(e) )
 
 

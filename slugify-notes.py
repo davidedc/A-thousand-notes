@@ -8,6 +8,7 @@ from helper_routines import quotePathForShell
 from helper_routines import sanitizeFileName
 from helper_routines import changeNoteNameAssetDirNameAndAssetsLinks
 from helper_routines import mySlugify
+from helper_routines import titleLineIndex
 
 import sys
 import codecs
@@ -58,7 +59,7 @@ for noteFileName in notesFileNames:
             lines = file.read().splitlines()
             file.close()
 
-        noteTitle = lines[1][2:]
+        noteTitle = lines[titleLineIndex(lines)][2:]
 
         noteFileName_noExtension_substituted = wordSubstitutions(noteFileName_noExtension)
         noteTitle_substituted = wordSubstitutions(noteTitle)
@@ -100,8 +101,8 @@ for noteFileName in notesFileNames:
                 #if noteTitle_substituted_slugified == "photo-2":
                 #    for ffff in notesFileNames_lower:
                 #        print(ffff)
-            elif sanitizeFileName(unicode(newFileName, sys.getfilesystemencoding())) != newFileName:
-                print(u"  ✗ slugified name is not safe: " + unicode(newFileName) + u" vs. " + unicode(sanitizeFileName(unicode(newFileName, sys.getfilesystemencoding()))))
+            elif sanitizeFileName(newFileName) != newFileName:
+                print("  ✗ slugified name is not safe: " + newFileName + " vs. " + sanitizeFileName(newFileName))
                 #print(u"  ✗     vs. " + unicode(sanitizeFileName(unicode(newFileName, sys.getfilesystemencoding()))))
                 newFileName = ""
             elif noteTitle_substituted_slugified_withTrailingDigits_InPreviousFileNames or noteTitle_substituted_slugified_withTrailingDigits_InNewFileNames:
@@ -142,5 +143,5 @@ for noteFileName in notesFileNames:
                 print("  ###   " + mySlugify(noteFileName_noExtension_substituted))
                 print("  ###   " + mySlugify(noteTitle_substituted_slugified))
 
-    except Exception, e:
+    except Exception as e:
         print("ERROR: " + str(e) )

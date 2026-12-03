@@ -108,7 +108,7 @@ for noteFileName in notesFileNames:
                                 print ("  ERROR: DIR OR ASSET DOESN'T EXIST ")
 
 
-    except Exception, e:
+    except Exception as e:
         print("ERROR: " + str(e) )
 
 # some incorrect that could still be helpful
