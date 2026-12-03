@@ -6,6 +6,55 @@ Luckily, Evernote still supported a legacy client, from which I could bulk-expor
 
 
 
+### December 2026 update
+
+* **The notes are now read and edited in [FSNotes](https://github.com/glushchenko/fsnotes).** FSNotes shows a note's first line as its title, and adds a tag dragged onto a note to its last line. So every note is now laid out like this (until 3 Dec 2026 the tags were on the first line, as `tags: #a #b`):
+
+  ```
+  # Title
+
+  body …
+
+  ___
+  created: 2017-01-31 11:27:14 modified: 2017-01-31 11:27:27
+
+  #tag1 #tag2
+  ```
+
+* **About 4,900 Apple Notes notes were imported** with [notes-to-vault](notes-to-vault/), which also moved the whole vault's tags to the last line (its `retag` command). It has its own [readme](notes-to-vault/README.md).
+* **The scripts run on Python 3.** They were ported from Python 2, and the shell scripts now call `python3`. Some need `pip3 install python-slugify python-dateutil`. Every script parses under Python 3, and the read-only checks below were run on the vault (35k notes). The scripts that rename notes, rewrite links or download pages were ported but not run again.
+* **The scripts that read a note's title, tags or footer follow the new layout:** `wrap-in-tag-line-and-footer.py` (and `-all-`), `slugify-notes.py`, `find_titles_ending_with_number.py` and `set-update-date-FROM-note.py`.
+* **`move-tags-to-top.py` is gone**, because it would move the tags back to the first line. It's in the git history.
+* **`checkMentionsOfAssetsPostAssetsDirectoryMove.py`** checks that every folder in `assets/` is linked by the note with the same name, and that every file in it is linked. It only reports, unless you pass `-f`. It now also recognises pictures with alt text and plain links, and it finds a folder's note directly, so a run over 35k notes takes minutes instead of hours.
+* **`relink-tweet-screenshots.py`** is new. The tweet notes made by `download/download-tweet` had lost the link to their screenshot (`note-tweet-…-screenshot.png`). It puts the picture back at the end of each note's body, keeping the files' dates, with a backup. It was run once, on 1,478 notes.
+
+
+### Scripts at a glance
+
+* Checks, which only read unless you pass `-f`:
+  * `checkMentionsOfAssetsPostAssetsDirectoryMove.py`
+  * `find_titles_ending_with_number.py`
+  * `allMarkdownLinks.py`
+  * `wrap-all-in-tag-line-and-footer.py`, which lists the notes missing the footer
+  * `printTags.sh`
+  * the one-line `find …` recipes in the `.txt` files
+* Renaming and moving notes together with their `assets/<note-name>/` folder and the links to it:
+  * `slugify-notes.py`
+  * `change-note-name-asset-dir-name-and-assets-links.py`
+  * `mv-note.sh`
+  * `find-suitable-unused-slugified-name.py`
+* Dates: `set-update-date-FROM-note.py` sets each file's created and modified dates from the note's footer.
+* Making notes: everything in `download/` (tweets, YouTube, Google Images), and `create-one-note-from-each-image-in-folder.py`. They depend on outside sites and haven't been re-tested since 2021.
+* The 2021 one-off clean-up after the Bear export, kept for reference:
+  * `sanitizeFiles.py`
+  * `point-attachment-links-to-assets-directory.py`
+  * `checkEachAssetDirectoryForOneNoteOnly*.py`
+  * `checkMentionsOfAssetsBeforeAssetsDirectoryMove.py`
+  * `change-all-notes-path.py`
+  * the Bear import workflow
+
+
+
 ### Migration cleanup scripts
 
 The resulting markdown (+ assets) notes have some problems:
