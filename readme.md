@@ -22,6 +22,7 @@ Luckily, Evernote still supported a legacy client, from which I could bulk-expor
   ```
 
 * **About 4,900 Apple Notes notes were imported** with [notes-to-vault](notes-to-vault/), which also moved the whole vault's tags to the last line (its `retag` command). It has its own [readme](notes-to-vault/README.md).
+* **Web pages clipped by Evernote are being turned into link cards** with [clean-clips](clean-clips/): the page's menus, buttons, comments and suggested videos go, the title, channel, description and picture stay, laid out like the link cards of the notes imported from Apple Notes. YouTube clips are done (218 notes); Twitter is next.
 * **The scripts run on Python 3.** They were ported from Python 2, and the shell scripts now call `python3`. Some need `pip3 install python-slugify python-dateutil`. Every script parses under Python 3, and the read-only checks below were run on the vault (35k notes). The scripts that rename notes, rewrite links or download pages were ported but not run again.
 * **The scripts that read a note's title, tags or footer follow the new layout:** `wrap-in-tag-line-and-footer.py` (and `-all-`), `slugify-notes.py`, `find_titles_ending_with_number.py` and `set-update-date-FROM-note.py`.
 * **`move-tags-to-top.py` is gone**, because it would move the tags back to the first line. It's in the git history.
@@ -42,6 +43,7 @@ Luckily, Evernote still supported a legacy client, from which I could bulk-expor
   * the one-line `find …` recipes in the `.txt` files
 * Fixing links: `relink-tweet-screenshots.py` and `link-unlinked-assets.py` (dry run unless you pass `--yes --backup <dir>`).
 * After using FSNotes: `cleanup-after-fsnotes.py <vault> [--yes]`.
+* Turning clipped web pages into link cards: `clean-clips/` (`python3 -m clips build|fetch|apply|undo`), see its [readme](clean-clips/README.md).
 * Renaming and moving notes together with their `assets/<note-name>/` folder and the links to it:
   * `slugify-notes.py`
   * `change-note-name-asset-dir-name-and-assets-links.py`
