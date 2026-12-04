@@ -3,8 +3,7 @@
 The vault keeps every note's files in its own folder, assets/<note>/. What FSNotes 7.6.2 does
 instead (read in its source, and tested on this vault in December 2026):
 
-- Delete moves the note into FSNotes' Trash folder (by default
-  ~/Library/Mobile Documents/iCloud~co~fluder~fsnotes/Documents/Trash, which is in iCloud Drive). It
+- Delete moves the note into FSNotes' Trash folder (see below for where it is). It
   moves each file the note shows as an attachment, i.e. linked as ![](…), into the Trash's i/
   (pictures) or files/ (anything else), keeping its name unless the name is taken there, in which
   case the file gets a random one. It does not update the note's links: in the Trash the note's
@@ -18,6 +17,15 @@ instead (read in its source, and tested on this vault in December 2026):
   pictures have been displayed.
 - New notes are saved as <name>.markdown unless Settings → General → default extension is .md, and
   a picture pasted into a note goes into the vault's i/.
+
+A build of FSNotes with the fixes for glushchenko/fsnotes#2059 and #2060 does update the ![](…)
+links when it moves the files (to i/… and files/… in the Trash, or in the vault after a restore), and
+moves a picture rather than copying it. The steps below then have less to do: a trashed note's links
+already work, and only the files FSNotes left in the vault are gathered next to it.
+
+FSNotes' Trash is <storage folder>/Trash when the vault is FSNotes' storage folder; the script uses
+<vault>/Trash when it exists. With the vault added as an extra folder to FSNotes from the App Store,
+the Trash is in iCloud Drive (FSNOTES_ICLOUD_TRASH below), which the script uses otherwise.
 
 What this script does:
 
@@ -67,7 +75,7 @@ import subprocess
 import sys
 from urllib.parse import quote, unquote
 
-FSNOTES_TRASH = os.path.expanduser("~/Library/Mobile Documents/iCloud~co~fluder~fsnotes/Documents/Trash")
+FSNOTES_ICLOUD_TRASH = os.path.expanduser("~/Library/Mobile Documents/iCloud~co~fluder~fsnotes/Documents/Trash")
 NOTE_EXTS = (".md", ".markdown")
 TARGET = re.compile(r"\]\(((?:[^()\n]|\([^()\n]*\))+)\)")      # the target of a link or picture
 ATTACHMENT = re.compile(r"!\[[^\]\n]*\]\(((?:[^()\n]|\([^()\n]*\))+)\)")
@@ -581,14 +589,16 @@ def main():
     ap = argparse.ArgumentParser(description="Tidy the vault after notes were deleted, restored, renamed or created in FSNotes.")
     ap.add_argument("vault")
     ap.add_argument("--yes", action="store_true", help="do it (FSNotes must be quit)")
-    ap.add_argument("--trash", default=FSNOTES_TRASH, help="FSNotes' Trash folder")
+    ap.add_argument("--trash", help="FSNotes' Trash folder (default: <vault>/Trash if it exists, else FSNotes' "
+                                    "Trash in iCloud Drive)")
     ap.add_argument("--state", help="folder for the file index and the backups (default: vault-cleanup/ next to the vault)")
     a = ap.parse_args()
     vault = os.path.abspath(a.vault)
-    trash = os.path.abspath(a.trash)
+    in_vault = os.path.join(vault, "Trash")
+    trash = os.path.abspath(a.trash or (in_vault if os.path.isdir(in_vault) else FSNOTES_ICLOUD_TRASH))
     if a.yes and fsnotes_running():
-        sys.exit("Quit FSNotes first: it would see the files move and turn new folders in assets/ into "
-                 "sidebar folders (glushchenko/fsnotes#2058). Reopen it afterwards.")
+        sys.exit("Quit FSNotes first: it would react to the files moving (and FSNotes 7.6.2 turns new folders "
+                 "in assets/ into sidebar folders, glushchenko/fsnotes#2058). Reopen it afterwards.")
     if not os.path.isdir(trash):
         sys.exit(f"FSNotes' Trash folder not found ({trash}): pass --trash.")
     state = os.path.abspath(a.state or os.path.join(os.path.dirname(vault), "vault-cleanup"))

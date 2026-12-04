@@ -20,7 +20,7 @@ URL encoding and any letter case (the same rule as checkMentionsOfAssetsPostAsse
 With --yes, every note it changes is first copied to <dir>, and <dir>/manifest.json lists them.
 Notes are rewritten in place, so their creation date, edit date and extended attributes stay as
 they were. Quit FSNotes first, and afterwards move away its cache of the vault
-(~/Library/Containers/co.fluder.FSNotes/Data/Library/Caches/<md5 of the vault path>.cache):
+(~/Library/Containers/<FSNotes' app id, e.g. co.fluder.FSNotes>/Data/Library/Caches/<md5 of the vault path>.cache):
 the edit dates don't change, so FSNotes would not notice the new links otherwise.
 """
 import argparse
