@@ -1,8 +1,10 @@
 """python3 -m clips fetch [youtube|twitter] [--retry] | build [family…] | apply [--yes] | undo [--yes]
+                  | rename build | rename apply [--yes] | rename undo [--yes]
 
 build: dry run; writes WORK/preview/, WORK/plan.json and WORK/review-<family>.html (WORK is
 ~/Desktop/notes/clean-clips-work). The vault is only read.
-apply / undo: see apply.py. Both only check unless given --yes, and refuse while FSNotes runs."""
+apply / undo: see apply.py. Both only check unless given --yes, and refuse while FSNotes runs.
+rename: see rename.py; the same rules."""
 import sys
 import warnings
 
@@ -26,6 +28,18 @@ def main(argv):
         for fam in which:
             getattr(fetch, f"fetch_{fam}")(retry="--retry" in argv, log=lambda m: print(m, flush=True))
         return 0
+    if cmd == "rename":
+        from . import rename
+        sub = argv[1] if len(argv) > 1 else "build"
+        if sub == "build":
+            rename.build()
+            return 0
+        if sub in ("apply", "undo"):
+            if yes and fsnotes_running():
+                print("FSNotes is open: quit it first, then run this again.")
+                return 1
+            getattr(rename, sub)(yes)
+            return 0
     if cmd in ("apply", "undo"):
         if yes and fsnotes_running():
             print("FSNotes is open: quit it first, then run this again.")

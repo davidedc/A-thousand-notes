@@ -25,6 +25,10 @@ The footer and the tags stay as they were, with a tag for the site added. What t
 
 * `notetweet`: the `note-tweet-<n>` notes saved in 2021–2022, which hold a tweet as Twitter's embed widget drew it, a list of its videos, its URL and a screenshot. The screenshot becomes the card's picture; the text comes from X (the widget's copy lost the tweet's line breaks), or from the note's copy when X no longer has the tweet; below it come the tweet's animation (the larger of the two GIFs saved for each video), its photos and its video links. The widget's avatars, icons, buttons and the screenshot's second copy go, and the note gets a `#twitter` tag line.
 
+* `dupes`: notes that are cards of the same tweet (their first card links it), as the two families above left them, merged into one: the one with a heading its owner wrote, else the first saved. It gets the tags of all of them and, under its card, what only another note had (a video link, a picture that looks different, or a fuller copy of the same screenshot), copied into its own folder. The other notes go to `set-aside-N/` with their folders. Notes that only name a tweet as the source of a picture, each with its own tags, are not merged, nor notes another note links.
+
+The last step, `rename`, gives the `Untitled-N` notes that are now tweet cards a name made from their heading, the way notes-to-vault named the vault's notes (the heading's ASCII words joined by `-`, cut at a word boundary within 80 characters, the author's @handle when the name has none, `-2`, `-3`… when a name is taken). Each note's folder is renamed with it and its picture links rewritten; its dates stay.
+
 ## Use
 
 Run it from this folder. FSNotes must be quit for `apply` and `undo`.
@@ -35,6 +39,8 @@ python3 -m clips fetch [youtube|twitter]   # ask YouTube for missing titles and 
 python3 -m clips build [family…]    # again, to use what was fetched
 python3 -m clips apply [--yes]      # only checks without --yes
 python3 -m clips undo [--yes]       # puts back the notes and files of the last apply
+python3 -m clips rename build       # rename-plan.json and review-rename.html; the vault is only read
+python3 -m clips rename apply|undo [--yes]   # renamed-N.json and rename-backup-N/
 ```
 
 Everything goes to `~/Desktop/notes/clean-clips-work/`:
