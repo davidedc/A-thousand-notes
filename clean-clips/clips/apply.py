@@ -6,6 +6,8 @@ cleaned note with the note's own created and modified dates, and moves the files
 to WORK/set-aside-N/ (same paths as in the vault), removing an assets folder left empty. Writes
 WORK/applied-N.json, listing everything it did.
 
+A note that the plan merges into another ("remove") is moved to WORK/set-aside-N/ with its files.
+
 undo: puts back the notes and files of the newest applied-N.json, except notes edited since.
 """
 import json
@@ -38,7 +40,7 @@ def apply(yes=False):
         v, w = VAULT / f"{name}.md", prev / f"{name}.md"
         if not v.is_file() or sha1(v) != p["sha1_before"]:
             problems.append(f"changed in the vault since the build: {name}.md")
-        if not w.is_file() or sha1(w) != p["sha1_after"]:
+        if not p.get("remove") and (not w.is_file() or sha1(w) != p["sha1_after"]):
             problems.append(f"changed in the preview since the build: {name}.md")
         for rel in p["set_aside"]:
             if not (VAULT / rel).is_file():
@@ -63,12 +65,17 @@ def apply(yes=False):
     manifest = {"notes": {}, "removed_dirs": []}
     out = WORK / f"applied-{n}.json"
     try:
-        for name, p in sorted(plan["notes"].items()):
+        # notes merged into another are set aside last: the kept note copies pictures from them first
+        for name, p in sorted(plan["notes"].items(), key=lambda kv: (bool(kv[1].get("remove")), kv[0])):
             v = VAULT / f"{name}.md"
             created, modified = _times(v)
             shutil.copy2(v, backup / v.name)
-            shutil.copyfile(prev / v.name, v)
-            _set_times(v, created, modified)
+            if p.get("remove"):
+                aside.mkdir(parents=True, exist_ok=True)
+                shutil.move(v, aside / v.name)
+            else:
+                shutil.copyfile(prev / v.name, v)
+                _set_times(v, created, modified)
             moved, added = [], []
             for a in p.get("add", []):
                 dst = VAULT / a["rel"]
@@ -86,7 +93,8 @@ def apply(yes=False):
                 shutil.rmtree(d)
                 manifest["removed_dirs"].append(f"assets/{name}")
             manifest["notes"][name] = {"backup": str(backup / v.name), "times": [created, modified],
-                                       "sha1_after": sha1(v), "set_aside": moved, "added": added}
+                                       "sha1_after": None if p.get("remove") else sha1(v), "removed": bool(p.get("remove")),
+                                       "set_aside": moved, "added": added}
     finally:
         out.write_text(json.dumps({"set_aside_dir": str(aside), **manifest}, indent=1) + "\n")
     moved = move_fsnotes_cache(WORK / f"fsnotes-cache-{n}")
@@ -100,7 +108,8 @@ def undo(yes=False):
         raise SystemExit("nothing to undo")
     m = json.loads(ms[-1].read_text())
     aside = WORK / m["set_aside_dir"].rsplit("/", 1)[-1]
-    edited = [n for n, x in m["notes"].items() if sha1(VAULT / f"{n}.md") != x["sha1_after"]]
+    edited = [n for n, x in m["notes"].items()
+              if ((VAULT / f"{n}.md").exists() if x.get("removed") else sha1(VAULT / f"{n}.md") != x["sha1_after"])]
     print(f"would restore {len(m['notes']) - len(edited)} notes and their files; "
           f"edited since the apply, left alone: {len(edited)}")
     for n in edited[:40]:
@@ -123,6 +132,8 @@ def undo(yes=False):
         v = VAULT / f"{name}.md"
         shutil.copyfile(x["backup"], v)
         _set_times(v, *x["times"])
+        if x.get("removed") and (aside / v.name).is_file():
+            (aside / v.name).unlink()                    # its copy in the set-aside folder: the note is back
     ms[-1].rename(ms[-1].with_suffix(".undone"))
     moved = move_fsnotes_cache(WORK / f"fsnotes-cache-undo-{ms[-1].stem.split('-')[1]}")
     print(f"undone; FSNotes' cache of the vault moved away ({len(moved)}). Open FSNotes again.")

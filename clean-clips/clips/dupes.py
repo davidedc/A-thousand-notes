@@ -1,0 +1,203 @@
+"""Notes that are cards of the same tweet, merged into one.
+
+A note is a card of a tweet when its first card (`**[title](url)**`) links the tweet: the notes made
+by the twitter and notetweet families, and the link cards imported from Apple Notes. Notes that only
+name a tweet as their source (a picture saved from it, with its own tags) are not merged.
+
+The kept note is the one with a heading its owner wrote, else the one saved first. It gets the tags
+of all of them, and, under its card, what only another note had: its own heading, text (a video
+link), pictures that look different from the kept ones, or a look-alike whose file is much larger (a
+screenshot whose pictures had loaded), copied into the kept note's folder. The other notes are then
+set aside with their folders (moved out of the vault, not deleted).
+"""
+import os
+import re
+from collections import defaultdict
+from datetime import datetime
+
+from PIL import Image
+
+from .common import PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
+
+CARD = re.compile(r"^\*\*\[.*?\]\((https?://[^)]+)\)\*\*", re.M)
+TWEET = re.compile(r"^https?://(?:mobile\.|www\.)?(?:twitter|x)\.com/\w+/status(?:es)?/(\d+)")
+DATES = re.compile(r"^created: (\S+ \S+) modified: (\S+ \S+)$", re.M)
+APPLE = re.compile(r"^Imported from Apple Notes on \S+ · created (\S+ \S+) · edited (\S+ \S+)", re.M)
+AUTO_HEADING = re.compile(r"(?: on Twitter\b| / Twitter\b|^Twitter / |^Tweet from @|^Untitled$|^Shared content$|^Tweet$)")
+
+
+def tweet_of(note):
+    m = CARD.search(note.text)
+    t = m and TWEET.match(m.group(1))
+    return t.group(1) if t else None
+
+
+def origin(note):
+    if note.name.startswith("note-tweet-"):
+        return "note-tweet"
+    tags = note.text.rstrip().rsplit("\n", 1)[-1]
+    return "Evernote" if "#fromEvernote" in tags else "Apple Notes" if "#fromAppleNotes" in tags else "vault"
+
+
+def dates(note):
+    m = DATES.search(note.text) or APPLE.search(note.text)
+    if not m:
+        return None, None
+    return m.group(1)[:16], m.group(2)[:16]
+
+
+def own_heading(note):
+    return note.heading and not AUTO_HEADING.search(note.heading)
+
+
+def pictures(text):
+    return [r for r in (picture_path(x) for x in PICTURE.findall(text)) if r]
+
+
+def look(rel):
+    """(a small grey thumbnail of the picture's first frame, whether it moves): to tell the same image at
+    another size."""
+    try:
+        with Image.open(VAULT / rel) as im:
+            moves = getattr(im, "n_frames", 1) > 1
+            im.seek(0)
+            return list(im.convert("L").resize((16, 16)).getdata()), moves
+    except Exception:
+        return None
+
+
+def same_look(new, kept):
+    """The same image, unless the new one is an animation of what is kept as a still."""
+    return (new and kept and sum(abs(x - y) for x, y in zip(new[0], kept[0])) / 256 < 10
+            and not (new[1] and not kept[1]))
+
+
+def split_tags(text):
+    """(text without its tag line, [tags])."""
+    body, _, last = text.rstrip("\n").rpartition("\n")
+    if TAG_LINE.match(last):
+        return body.rstrip("\n"), last.split()
+    return text.rstrip("\n"), []
+
+
+def card_lines(note):
+    """The lines of a card note that are its card: heading, card picture and title, quote, dead-link line."""
+    out = set()
+    for l in note.body.split("\n"):
+        s = l.strip()
+        if (s.startswith(("# ", "**[", "[![", "> ", "*This link no longer works")) or s == ">"
+                or PICTURE.fullmatch(s or "x")):
+            out.add(s)
+    return out
+
+
+def groups(notes):
+    by = defaultdict(list)
+    for name, note in notes.items():
+        tid = tweet_of(note)
+        if tid:
+            by[tid].append(name)
+    return {t: sorted(v) for t, v in by.items() if len(v) > 1}
+
+
+def merge(names, notes, linked):
+    """(base name, new text, added [(src, rel)], removed names, flags) for one group, or (None, reason)."""
+    for n in names:
+        if linked.get(n):
+            return None, f"{n} is linked from {sorted(linked[n])[0]}"
+    ns = [notes[n] for n in names]
+    ranked = sorted(ns, key=lambda n: (not own_heading(n), dates(n)[0] or "9999", n.name))
+    base, others = ranked[0], ranked[1:]
+    flags = []
+    if sum(1 for n in ns if own_heading(n)) > 1:
+        flags.append("more than one heading written by hand: the others are kept as lines under the card")
+    text, tags = split_tags(base.text)
+    for n in others:
+        for t in split_tags(n.text)[1]:
+            if t not in tags:
+                tags.append(t)
+    have = [(look(r), VAULT / r) for r in pictures(base.text) if (VAULT / r).is_file()]
+    base_lines = {l.strip() for l in base.text.split("\n")}
+    added, extra = [], []
+    for n in others:
+        if own_heading(n) and n.heading != base.heading:
+            extra.append(n.heading)
+        mine = card_lines(n)
+        body = n.body.split("\n")[1:]
+        own_text = [l for l in body if l.strip() and l.strip() not in mine and l.strip() not in base_lines
+                    and not PICTURE.search(l)]
+        if own_text:
+            base_lines.update(l.strip() for l in own_text)       # carried once, even if two notes have it
+            extra.append("\n".join(own_text))
+            flags.append(f"text carried from {n.name}: {own_text[0].strip()[:80]}")
+        for rel in pictures(n.text):
+            if not (VAULT / rel).is_file():
+                continue
+            lk = look(rel)
+            match = next((path for h, path in have if same_look(lk, h)), None)
+            fuller = match and os.path.getsize(VAULT / rel) > 1.25 * os.path.getsize(match)
+            if match and not fuller:
+                continue                                  # the same picture, or the same screenshot taken again
+            have.append((lk, VAULT / rel))
+            if fuller:
+                flags.append(f"a fuller copy of a kept picture (a screenshot whose pictures had loaded): {os.path.basename(rel)}")
+            dst = f"assets/{base.name}/{os.path.basename(rel)}"
+            k = 2
+            while (VAULT / dst).exists() or dst in [d for _, d in added]:
+                stem, ext = os.path.splitext(os.path.basename(rel))
+                dst, k = f"assets/{base.name}/{stem}-{k}{ext}", k + 1
+            added.append((str(VAULT / rel), dst))
+            extra.append(f"![]({picture_ref(dst)})")
+            flags.append(f"picture carried from {n.name}: {os.path.basename(rel)}")
+    body, footer = text.rsplit("\n___\n", 1)                 # the card, and the dates
+    new = (body.rstrip("\n") + "".join(f"\n\n{x}" for x in extra) + "\n\n___\n" + footer.strip("\n")
+           + "\n\n" + " ".join(tags) + "\n")
+    if not base.text.endswith("\n"):
+        new = new.rstrip("\n")
+    return (base.name, new, added, [n.name for n in others], flags), None
+
+
+def check(notes, base, new, added, group):
+    """What must hold for a merged note."""
+    problems = []
+    old_body, old_dates = split_tags(notes[base].text)[0].rsplit("\n___\n", 1)
+    new_body, new_dates = split_tags(new)[0].rsplit("\n___\n", 1)
+    if not new_body.startswith(old_body.rstrip("\n")) or new_dates.strip() != old_dates.strip():
+        problems.append("the kept note's text or dates changed")
+    new_tags = set(split_tags(new)[1])
+    for n in group:
+        if not set(split_tags(notes[n].text)[1]) <= new_tags:
+            problems.append(f"a tag of {n} was lost")
+    dsts = {d for _, d in added}
+    for src, dst in added:
+        if (VAULT / dst).exists() or not os.path.isfile(src):
+            problems.append(f"cannot copy {src} to {dst}")
+    for rel in pictures(new):
+        if not (VAULT / rel).is_file() and rel not in dsts:
+            problems.append(f"links a missing file: {rel}")
+    return problems
+
+
+def build_plan(notes, log=print):
+    """[(base, new text, added, removed, flags, group)] for every group of notes that can be merged."""
+    linked = defaultdict(set)                       # note name -> notes that link it by file name
+    names = set(notes)
+    for name, note in notes.items():
+        for target in re.findall(r"\]\(([^)\s]+?)\.(?:md|markdown)\)", note.text):
+            t = os.path.basename(target)
+            if t in names and t != name:
+                linked[t].add(name)
+    out, skipped = [], []
+    for tid, g in sorted(groups(notes).items()):
+        r, why = merge(g, notes, linked)
+        if r is None:
+            skipped.append((g, why))
+            continue
+        problems = check(notes, r[0], r[1], r[2], g)
+        if problems:
+            skipped.append((g, "; ".join(problems[:2])))
+            continue
+        out.append(r + (g,))
+    for g, why in skipped:
+        log(f"  left as they are: {', '.join(g)}: {why}")
+    return out
