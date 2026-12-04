@@ -505,8 +505,12 @@ def wrapNoteInTagLineAndFooter(actuallyChange, noteFilePath):
 
         # an Evernote-era footer ("created: … modified: …") or the provenance lines of a note
         # imported from Apple Notes ("Imported from Apple Notes on … · created …")
+        # A note that notes-to-vault merged an Apple Notes copy into has its footer further up:
+        # "___ / created: …", then "___ / Also saved in Apple Notes …" followed by that copy's content.
         needsFooter = not any("created: " in l or l.startswith(("Imported from Apple Notes", "Also saved in Apple Notes"))
-                              for l in lines[-4:])
+                              for l in lines[-4:]) \
+            and not any(lines[i - 1] == "___" and lines[i].startswith(("created: ", "Also saved in Apple Notes"))
+                        for i in range(1, len(lines)))
         if needsFooter:
             lines.append("")
             lines.append("___")
