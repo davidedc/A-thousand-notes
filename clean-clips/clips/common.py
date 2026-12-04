@@ -5,15 +5,17 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote as _quote, unquote, urlsplit
 
 HOME = Path.home()
 VAULT = HOME / "Desktop" / "notes" / "notes-vault"
 WORK = HOME / "Desktop" / "notes" / "clean-clips-work"     # preview, review page, backups, manifests
 
 FOOTER_SEP = "\n___\n"
-PICTURE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)\)")
-LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
+# a link's address may hold one level of balanced brackets, as FSNotes writes them: image_(1).png
+ADDRESS = r"((?:[^()\s]|\([^()\s]*\))+)"
+PICTURE = re.compile(r"!\[[^\]]*\]\(" + ADDRESS + r"\)")
+LINK = re.compile(r"\[([^\]]*)\]\(" + ADDRESS + r"\)")
 TAG_LINE = re.compile(r"^#[^\s#]\S*(?:[ \t]+#[^\s#]\S*)*[ \t]*$")
 
 
@@ -95,8 +97,9 @@ def picture_path(ref):
 
 
 def picture_ref(rel):
-    """The form a vault-relative path takes inside ![](…): spaces and brackets escaped."""
-    return rel.replace("%", "%25").replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+    """The form a vault-relative path takes inside ![](…), as FSNotes writes it (Swift's .urlPathAllowed,
+    like fs_quote in cleanup-after-fsnotes.py): spaces and other characters escaped, brackets kept."""
+    return _quote(rel, safe="!$&'()*+,-./:;=@_~")
 
 
 _size_cache = {}

@@ -5,10 +5,10 @@ import os
 import shutil
 from collections import Counter
 
-from . import dupes, notetweet, review, twitter, youtube
+from . import dupes, notetweet, review, tidy, twitter, youtube
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
-FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet}
+FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy}
 
 
 def check(note, r):
@@ -106,7 +106,8 @@ def build(families=None, log=print):
                 continue
             r, why = mod.extract(note)
             if r is None:
-                stats[f"{fam}: left as it is ({why})"] += 1
+                if why != "nothing to tidy":
+                    stats[f"{fam}: left as it is ({why})"] += 1
                 continue
             problems = check(note, r)
             if problems:
@@ -134,7 +135,8 @@ def build(families=None, log=print):
                  f"Nothing in the vault has changed yet.</p>")
         flagged = [i for i in items if i["notes"]]
         items = flagged + [i for i in items if not i["notes"]]
-        (WORK / f"review-{fam}.html").write_text(review.page(f"Clean clips: {fam}", intro, items), encoding="utf-8")
+        page = mod.review_page(items, intro) if hasattr(mod, "review_page") else review.page(f"Clean clips: {fam}", intro, items)
+        (WORK / f"review-{fam}.html").write_text(page, encoding="utf-8")
         stats[f"{fam}: files set aside"] = n_files
     (WORK / "plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     return stats

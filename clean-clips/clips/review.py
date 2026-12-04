@@ -3,10 +3,10 @@ import html
 import re
 from urllib.parse import quote as urlquote
 
-from .common import VAULT
+from .common import ADDRESS, VAULT
 
-IMG = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
-LNK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
+IMG = re.compile(r"!\[([^\]]*)\]\(" + ADDRESS + r"\)")
+LNK = re.compile(r"\[([^\]]*)\]\(" + ADDRESS + r"\)")
 
 
 _ADDED = {}       # vault-relative path of a file not yet in the vault -> where it is now
@@ -23,7 +23,7 @@ def _src(ref, vault):
 
 def _inline(text, vault):
     out, pos = [], 0
-    for m in re.finditer(r"\[!\[[^\]]*\]\(([^)\s]+)\)\]\(([^)\s]+)\)|!\[[^\]]*\]\(([^)\s]+)\)|\[([^\]]*)\]\(([^)\s]+)\)", text):
+    for m in re.finditer(r"\[!\[[^\]]*\]\(" + ADDRESS + r"\)\]\(" + ADDRESS + r"\)|!\[[^\]]*\]\(" + ADDRESS + r"\)|\[([^\]]*)\]\(" + ADDRESS + r"\)", text):
         out.append(html.escape(text[pos:m.start()]))
         if m.group(1):
             out.append(f'<a href="{html.escape(m.group(2))}"><img src="{html.escape(_src(m.group(1), vault))}"></a>')
