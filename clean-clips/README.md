@@ -21,14 +21,16 @@ The footer and the tags stay as they were, with a tag for the site added. What t
 
 * `youtube`: Evernote notes whose body ends with the bare URL of a YouTube video (Evernote's source line). The rules work on any of the page layouts of 2011–2020 (desktop or mobile, full page or Evernote's simplified clip): they find the title, channel, date and description, keep the video's own picture, and drop the rest.
 
+* `twitter`: Evernote notes whose body ends with the bare URL of a tweet and that hold some of Twitter's page (the login and cookie banners, "Something went wrong", the counts of retweets and likes). The card is made from what X's embed service says about the tweet: its text with links shown in full, its date, the tweet it quotes, a short line for the tweet it replies to, its pictures (a still for a video), and the author's follow-ups that the clip shows. The author's name is the one the clip shows, from when the tweet was saved. When X no longer has the tweet, the card is made from the clip (2016–2020 page layouts) and marked as a dead link; when the clip doesn't show the tweet either (a page that failed to load), the note is left as it is. A heading that says nothing ("Untitled", "Shared content") becomes `<author> on Twitter: “<start of the tweet>”`, as in the cards imported from Apple Notes.
+
 ## Use
 
 Run it from this folder. FSNotes must be quit for `apply` and `undo`.
 
 ```
 python3 -m clips build [family…]    # dry run: preview, plan and a review page; the vault is only read
-python3 -m clips fetch youtube      # optional: ask YouTube for missing titles, channels and pictures
-python3 -m clips build youtube      # again, to use what was fetched
+python3 -m clips fetch [youtube|twitter]   # ask YouTube for missing titles and pictures; ask X for the tweets
+python3 -m clips build [family…]    # again, to use what was fetched
 python3 -m clips apply [--yes]      # only checks without --yes
 python3 -m clips undo [--yes]       # puts back the notes and files of the last apply
 ```
@@ -37,11 +39,11 @@ Everything goes to `~/Desktop/notes/clean-clips-work/`:
 
 * `preview/`: the notes as they would become; `plan.json`: every change.
 * `review-<family>.html`: each note before and after, side by side, with the files it would set aside and the things to look at.
-* `fetch/`: what `fetch` got: the answers in a JSON file and the pictures. The build reads them from there, so a build never goes online. `fetch` sends only each video's address, to YouTube's oEmbed service and to `i.ytimg.com`.
+* `fetch/`: what `fetch` got: the answers in a JSON file and the pictures. The build reads them from there, so a build never goes online. `fetch` sends only each video's address, to YouTube's oEmbed service and to `i.ytimg.com`, and each tweet's number, to X's embed service (`cdn.syndication.twimg.com`) and to `pbs.twimg.com` for its pictures.
 * `backup-N/`, `set-aside-N/`, `applied-N.json`: written by `apply`. The notes it changes are backed up, and the files a note no longer links are moved to `set-aside-N/` (same paths as in the vault), never deleted.
 
 `build` checks every note before it plans a change, and leaves the note alone if a check fails: the footer and the tags are kept; every picture is either kept or set aside; every line of the owner's text is still there; nothing links a missing file.
 
 `apply` writes each note with its own created and modified dates. FSNotes only reads a note again when its modified date changes, and it keeps each note's title, preview, tags and pictures in a cache of the vault, so `apply` (and `undo`) move that cache to `clean-clips-work/fsnotes-cache-N/`. FSNotes builds a new one, which makes its next launch slower.
 
-A card of a video that YouTube says no longer exists gets the line notes-to-vault writes for a dead link, and the `#deadLink` tag.
+A card of a video or tweet that YouTube or X says no longer exists gets the line notes-to-vault writes for a dead link, and the `#deadLink` tag.

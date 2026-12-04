@@ -1,4 +1,4 @@
-"""python3 -m clips fetch youtube [--retry] | build [family…] | apply [--yes] | undo [--yes]
+"""python3 -m clips fetch [youtube|twitter] [--retry] | build [family…] | apply [--yes] | undo [--yes]
 
 build: dry run; writes WORK/preview/, WORK/plan.json and WORK/review-<family>.html (WORK is
 ~/Desktop/notes/clean-clips-work). The vault is only read.
@@ -21,8 +21,10 @@ def main(argv):
         print(f"review: {WORK}/review-<family>.html   preview: {WORK}/preview/")
         return 0
     if cmd == "fetch":
-        from .fetch import fetch_youtube
-        fetch_youtube(retry="--retry" in argv, log=lambda m: print(m, flush=True))
+        from . import fetch
+        which = [a for a in argv[1:] if not a.startswith("-")] or ["youtube", "twitter"]
+        for fam in which:
+            getattr(fetch, f"fetch_{fam}")(retry="--retry" in argv, log=lambda m: print(m, flush=True))
         return 0
     if cmd in ("apply", "undo"):
         if yes and fsnotes_running():

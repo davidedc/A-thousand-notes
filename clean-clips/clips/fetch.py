@@ -65,3 +65,67 @@ def fetch_youtube(retry=False, log=print):
         log(f"  {i}/{len(todo)} {vid}: {rec['status']}{' + picture' if rec.get('thumb') else ''}")
         time.sleep(0.4)
     return done
+
+
+def fetch_twitter(retry=False, log=print):
+    """X's embed service (cdn.syndication.twimg.com) for every tweet a clip needs, then the tweets'
+    pictures from pbs.twimg.com (the "large" size; a still for a video). Answers go to
+    WORK/fetch/twitter.json, pictures to WORK/fetch/twitter/."""
+    from . import twitter
+    want = []
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix == ".md":
+            note = Note.read(f.stem)
+            if twitter.is_family(note):
+                want += twitter.ids_to_fetch(note)
+    out = WORK / "fetch" / "twitter"
+    out.mkdir(parents=True, exist_ok=True)
+    path = twitter.FETCHED_FILE
+    done = json.loads(path.read_text()) if path.exists() else {}
+    todo = list(dict.fromkeys(t for t in want if t not in done
+                              or (retry and done[t].get("status") not in (200, 404)
+                                  and not (done[t].get("status") == "gone" and "typename" in done[t]))))
+    log(f"{len(set(want))} tweets wanted; {len(todo)} not fetched yet")
+    for i, tid in enumerate(todo, 1):
+        rec = {"checked": TODAY}
+        try:
+            status, body = _get(f"https://cdn.syndication.twimg.com/tweet-result?id={tid}&token=a&lang=en")
+            d = json.loads(body)
+            if d.get("__typename") == "TweetWithVisibilityResults" and "tweet" in d:
+                d = d["tweet"]
+            if "user" not in d:
+                rec.update(status="gone", typename=d.get("__typename"))
+            else:
+                rec.update(status=status, tweet=d)
+        except urllib.error.HTTPError as e:
+            rec["status"] = e.code
+        except Exception as e:
+            rec["status"] = f"error: {type(e).__name__}"
+        n_pics = 0
+        if rec.get("status") == 200:
+            for t in (rec["tweet"], rec["tweet"].get("quoted_tweet") or {}):
+                for m in t.get("mediaDetails", []):
+                    url = m["media_url_https"]
+                    name = url.rsplit("/", 1)[-1]
+                    if m.get("type") == "photo":
+                        url += "?name=large"
+                    else:
+                        name = "still-" + name
+                    dst = out / name
+                    if not dst.exists():
+                        try:
+                            st, img = _get(url)
+                            if st == 200 and img:
+                                dst.write_bytes(img)
+                        except Exception:
+                            pass
+                    if dst.exists():
+                        m["_file"] = f"fetch/twitter/{name}"
+                        n_pics += 1
+        done[tid] = rec
+        if i % 20 == 0 or i == len(todo):
+            path.write_text(json.dumps(done, ensure_ascii=False, sort_keys=True) + "\n")
+        log(f"  {i}/{len(todo)} {tid}: {rec['status']}{f' + {n_pics} pictures' if n_pics else ''}")
+        time.sleep(0.35)
+    path.write_text(json.dumps(done, ensure_ascii=False, sort_keys=True) + "\n")
+    return done

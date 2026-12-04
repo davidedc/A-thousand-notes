@@ -5,10 +5,10 @@ import os
 import shutil
 from collections import Counter
 
-from . import review, youtube
+from . import review, twitter, youtube
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
-FAMILIES = {"youtube": youtube}
+FAMILIES = {"youtube": youtube, "twitter": twitter}
 
 
 def check(note, r):
