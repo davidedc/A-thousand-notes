@@ -133,3 +133,46 @@ def fetch_twitter(retry=False, log=print):
         time.sleep(0.35)
     path.write_text(json.dumps(done, ensure_ascii=False, sort_keys=True) + "\n")
     return done
+
+
+def fetch_vimeo(retry=False, log=print):
+    """Vimeo's oEmbed service for every video a clip links, then its thumbnail from i.vimeocdn.com. Only the
+    video's number is sent. Answers go to WORK/fetch/vimeo.json, thumbnails to WORK/fetch/vimeo/<id>.jpg."""
+    from . import vimeo
+    want = []
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix == ".md":
+            note = Note.read(f.stem)
+            if vimeo.is_family(note):
+                want.append(vimeo.source(note))
+    out = WORK / "fetch" / "vimeo"
+    out.mkdir(parents=True, exist_ok=True)
+    path = vimeo.FETCHED_FILE
+    done = json.loads(path.read_text()) if path.exists() else {}
+    todo = [v for v in dict.fromkeys(want) if v not in done or (retry and done[v].get("status") not in (200, 404))]
+    log(f"{len(set(want))} videos; {len(todo)} not fetched yet")
+    for i, vid in enumerate(todo, 1):
+        rec = {"checked": TODAY}
+        try:
+            status, body = _get("https://vimeo.com/api/oembed.json?width=1280&url="
+                                + quote(f"https://vimeo.com/{vid}", safe=""))
+            d = json.loads(body)
+            rec.update(status=status, **{k: d.get(k) for k in ("title", "author_name", "upload_date", "duration",
+                                                                 "description", "thumbnail_url")})
+        except urllib.error.HTTPError as e:
+            rec["status"] = e.code
+        except Exception as e:
+            rec["status"] = f"error: {type(e).__name__}"
+        if rec.get("thumbnail_url"):
+            try:
+                st, img = _get(rec["thumbnail_url"])
+                if st == 200 and len(img) > 2000:
+                    (out / f"{vid}.jpg").write_bytes(img)
+                    rec["thumb"] = f"fetch/vimeo/{vid}.jpg"
+            except Exception:
+                pass
+        done[vid] = rec
+        path.write_text(json.dumps(done, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+        log(f"  {i}/{len(todo)} {vid}: {rec['status']}{' + picture' if rec.get('thumb') else ''}")
+        time.sleep(0.5)
+    return done

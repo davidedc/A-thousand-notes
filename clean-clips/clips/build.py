@@ -5,10 +5,10 @@ import os
 import shutil
 from collections import Counter
 
-from . import dupes, notetweet, review, tidy, twitter, youtube
+from . import dupes, furniture, imdb, notetweet, review, tidy, twitter, vimeo, youtube
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
-FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy}
+FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture}
 
 
 def check(note, r):
@@ -46,34 +46,39 @@ def check(note, r):
     return problems
 
 
-def build_dupes(notes, plan, linked_by, stats, log):
+def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
     items = []
     prev = WORK / "preview"
-    for base, new, added, removed, flags, group in dupes.build_plan(notes, log):
+    grouping = dupes.page_groups if fam == "pagedupes" else dupes.groups
+    for base, new, added, removed, flags, group in dupes.build_plan(notes, log, grouping):
+        if base in plan["notes"] or any(n in plan["notes"] for n in removed):
+            continue                                 # a note another family of this build changes
         out = prev / f"{base}.md"
         out.write_text(new, encoding="utf-8")
-        plan["notes"][base] = {"family": "dupes", "layout": f"{len(group)} notes", "sha1_before": sha1(VAULT / f"{base}.md"),
+        plan["notes"][base] = {"family": fam, "layout": f"{len(group)} notes", "sha1_before": sha1(VAULT / f"{base}.md"),
                                "sha1_after": sha1(out), "set_aside": [], "notes": flags,
                                "add": [{"src": src, "rel": rel, "sha1": sha1(src)} for src, rel in added]}
         aside = []
         for n in removed:
             files = sorted(f"assets/{n}/{f}" for f in os.listdir(VAULT / "assets" / n)) if (VAULT / "assets" / n).is_dir() else []
             files = [f for f in files if (VAULT / f).is_file() and not (linked_by.get(f, set()) - {n})]
-            plan["notes"][n] = {"family": "dupes", "layout": f"merged into {base}", "remove": True,
+            plan["notes"][n] = {"family": fam, "layout": f"merged into {base}", "remove": True,
                                 "sha1_before": sha1(VAULT / f"{n}.md"), "sha1_after": None, "set_aside": files,
                                 "notes": [], "add": []}
             aside += files
         before = notes[base].text + "".join(f"\n\n---\n\n**Merged in, then set aside: {n}.md**\n\n{notes[n].text}"
                                             for n in removed)
-        items.append({"name": base, "family": "dupes", "layout": f"{len(group)} notes", "before": before,
+        items.append({"name": base, "family": fam, "layout": f"{len(group)} notes", "before": before,
                       "after": new, "dropped": aside, "notes": flags, "added": {rel: src for src, rel in added}})
-        stats["dupes: groups merged"] += 1
-        stats["dupes: notes merged away"] += len(removed)
-        stats["dupes: files set aside"] += len(aside)
-    intro = (f"<p>{len(items)} groups of notes that are cards of the same tweet; each is merged into the note "
+        stats[f"{fam}: groups merged"] += 1
+        stats[f"{fam}: notes merged away"] += len(removed)
+        stats[f"{fam}: files set aside"] += len(aside)
+    what = "clips of the same page with the same text and pictures" if fam == "pagedupes" else "cards of the same tweet"
+    intro = (f"<p>{len(items)} groups of notes that are {what}; each is merged into the note "
              f"on the left, and the others are set aside with their files (moved out of the vault on apply, "
              f"not deleted). Nothing in the vault has changed yet.</p>")
-    (WORK / "review-dupes.html").write_text(review.page("Clean clips: duplicate tweets", intro, items), encoding="utf-8")
+    title = "Clean clips: pages clipped twice" if fam == "pagedupes" else "Clean clips: duplicate tweets"
+    (WORK / f"review-{fam}.html").write_text(review.page(title, intro, items), encoding="utf-8")
 
 
 def build(families=None, log=print):
@@ -93,20 +98,20 @@ def build(families=None, log=print):
             if rel and rel.startswith("assets/"):
                 linked_by.setdefault(rel, set()).add(name)
     for fam in families:
-        if fam == "dupes":
-            build_dupes(notes, plan, linked_by, stats, log)
+        if fam in ("dupes", "pagedupes"):
+            build_dupes(notes, plan, linked_by, stats, log, fam)
             continue
         mod = FAMILIES[fam]
         items = []
         for name, note in notes.items():
             f = f"{name}.md"
-            if name in claimed:
+            if name in claimed or name in plan["notes"]:   # changed by an earlier family of this build
                 continue
             if not mod.is_family(note):
                 continue
             r, why = mod.extract(note)
             if r is None:
-                if why != "nothing to tidy":
+                if why not in ("nothing to tidy", "nothing to drop"):
                     stats[f"{fam}: left as it is ({why})"] += 1
                 continue
             problems = check(note, r)

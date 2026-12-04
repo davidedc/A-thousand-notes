@@ -1,4 +1,4 @@
-"""python3 -m clips fetch [youtube|twitter] [--retry] | build [family…] | apply [--yes] | undo [--yes]
+"""python3 -m clips fetch [youtube|twitter|vimeo] [--retry] | build [family…] | apply [--yes] | undo [--yes]
                   | rename build | rename apply [--yes] | rename undo [--yes]
 
 build: dry run; writes WORK/preview/, WORK/plan.json and WORK/review-<family>.html (WORK is

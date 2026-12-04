@@ -100,7 +100,51 @@ def groups(notes):
     return {t: sorted(v) for t, v in by.items() if len(v) > 1}
 
 
-def merge(names, notes, linked):
+SOURCE_LINE = re.compile(r"^<?(https?://\S+?)>?$")
+
+
+def page_source(note):
+    """The address an Evernote clip was made from (its last line), without scheme, www. and trailing /."""
+    if "#fromEvernote" not in split_tags(note.text)[1]:
+        return None
+    lines = [l.strip() for l in note.body.split("\n") if l.strip()]
+    m = lines and SOURCE_LINE.match(lines[-1])
+    return m and re.sub(r"^https?://(www\.)?", "", m.group(1)).rstrip("/").lower()
+
+
+def page_core(note):
+    t = re.sub(r"!\[[^\]]*\]\([^)]*\)|\s+", " ", note.body.split("\n", 1)[-1]).strip()
+    pics = set()
+    for rel in pictures(note.text):
+        if (VAULT / rel).is_file():
+            pics.add(sha1(VAULT / rel))
+    return t, pics
+
+
+def page_groups(notes):
+    """Clips of the same page with the same text and pictures: the same page clipped twice."""
+    from difflib import SequenceMatcher
+    by = defaultdict(list)
+    for name, note in notes.items():
+        src = page_source(note)
+        if src and not tweet_of(note):
+            by[src].append(name)
+    out = {}
+    for src, names in by.items():
+        if len(names) < 2:
+            continue
+        cores = {n: page_core(notes[n]) for n in names}
+        first = cores[names[0]]
+        if len(first[0]) <= 60:
+            continue
+        if all(SequenceMatcher(None, first[0][:3000], cores[n][0][:3000]).quick_ratio() > 0.95
+               and (first[1] == cores[n][1] or (first[1] and len(first[1] & cores[n][1]) / len(first[1] | cores[n][1]) > 0.8))
+               for n in names[1:]):
+            out[src] = sorted(names)
+    return out
+
+
+def merge(names, notes, linked, pages=False):
     """(base name, new text, added [(src, rel)], removed names, flags) for one group, or (None, reason)."""
     for n in names:
         if linked.get(n):
@@ -109,7 +153,7 @@ def merge(names, notes, linked):
     ranked = sorted(ns, key=lambda n: (not own_heading(n), dates(n)[0] or "9999", n.name))
     base, others = ranked[0], ranked[1:]
     flags = []
-    if sum(1 for n in ns if own_heading(n)) > 1:
+    if not pages and sum(1 for n in ns if own_heading(n)) > 1:
         flags.append("more than one heading written by hand: the others are kept as lines under the card")
     text, tags = split_tags(base.text)
     for n in others:
@@ -120,13 +164,16 @@ def merge(names, notes, linked):
     base_lines = {l.strip() for l in base.text.split("\n")}
     added, extra = [], []
     for n in others:
-        if own_heading(n) and n.heading != base.heading:
+        if own_heading(n) and n.heading != base.heading and not pages:
             extra.append(n.heading)
         mine = card_lines(n)
         body = n.body.split("\n")[1:]
         own_text = [l for l in body if l.strip() and l.strip() not in mine and l.strip() not in base_lines
                     and not PICTURE.search(l)]
-        if own_text:
+        if own_text and pages:                            # the page as it was that day: listed, not carried
+            for l in own_text[:5]:
+                flags.append(f"only in {n.name} (set aside, not carried): {l.strip()[:90]}")
+        elif own_text:
             base_lines.update(l.strip() for l in own_text)       # carried once, even if two notes have it
             extra.append("\n".join(own_text))
             flags.append(f"text carried from {n.name}: {own_text[0].strip()[:80]}")
@@ -178,7 +225,7 @@ def check(notes, base, new, added, group):
     return problems
 
 
-def build_plan(notes, log=print):
+def build_plan(notes, log=print, grouping=groups):
     """[(base, new text, added, removed, flags, group)] for every group of notes that can be merged."""
     linked = defaultdict(set)                       # note name -> notes that link it by file name
     names = set(notes)
@@ -188,8 +235,8 @@ def build_plan(notes, log=print):
             if t in names and t != name:
                 linked[t].add(name)
     out, skipped = [], []
-    for tid, g in sorted(groups(notes).items()):
-        r, why = merge(g, notes, linked)
+    for tid, g in sorted(grouping(notes).items()):
+        r, why = merge(g, notes, linked, pages=grouping is page_groups)
         if r is None:
             skipped.append((g, why))
             continue

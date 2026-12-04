@@ -38,6 +38,7 @@ DATED_AUTHOR = re.compile(r"^\[[^\]]{1,12}\]\(https?://(?:mobile\.|www\.)?(?:twi
 STAMP = re.compile(r"^\[?\d{1,2}:\d\d\s?[ap]m\s?[·-]\s?(?P<date>\d{1,2} \w{3,9} \d{4})", re.I)
 TAG_LINK = re.compile(r"\[([#@＃]\w+)\]\(https?://(?:mobile\.|www\.)?(?:twitter|x)\.com/[^)]*\)")
 EVERNOTE_TITLE = re.compile(r"^(?:\(\d+\) )?(?P<name>.+?) on Twitter\b")
+EVERNOTE_TITLE_TEXT = re.compile(r"^(?:\(\d+\) )?(?P<name>.+?) on Twitter(?:: [\"“](?P<text>.*?)[\"”]?)?\s*$")
 GENERIC_HEADING = re.compile(r"^(?:|Untitled|Shared content|Twitter|Tweet / Twitter|Tweet|X|Post / X|Conversation"
                              r"|Something went wrong.*)$", re.I)
 
@@ -51,7 +52,7 @@ MARK = re.compile(r"""^(?:Log\ in|Sign\ up|Not\ now|Download\ the\ app|Switch\ t
   |\*\ \[(?:Reply|Retweet|Favorite|[\d,.]+\ (?:Retweets?|Favorites?))\]\(.*)$""", re.X)
 
 # Every line of the page that isn't a tweet's text.
-UI = re.compile(r"""^(?:
+UI = re.compile(r"""^(?:(?:\#\ )?Sorry,\ that\ page\ doesn.t\ exist!.*|Why\ not\ try\ a\ \[?search(?:\]\([^)]*\))?\ to\ find\ something\ else\?|
     \#{1,3}|·|Close|Log\ in|Sign\ up|Not\ now|Download\ the\ app|Try\ again|Retry|Refresh|See\ new\ Tweets|GIF
   |Tweet|Quote\ Tweet|Show\ this\ thread|Follow|Following|Reply|Retweet|Like|Retweeted|Liked|Replying\ to
   |Embed\ Tweet|Copy\ link\ to\ Tweet|Promoted|Who\ to\ follow|Back\ to\ top|Translate\ Tweet|Show\ more\ replies
@@ -164,6 +165,12 @@ def tweet_text(t):
         i = b
     out.append("".join(cps[i:hi]))
     return html.unescape("".join(out)).strip()
+
+
+def snowflake_date(tid):
+    """The day a tweet was posted, from its number (tweets since November 2010 carry their time in it)."""
+    ms = (int(tid) >> 22) + 1288834974657
+    return datetime.utcfromtimestamp(ms / 1000).strftime("%-d %b %Y") if int(tid) > 30000000000000000 else None
 
 
 def when(t):
@@ -306,27 +313,37 @@ def extract(note: Note):
             notes_.append(f"the author's {len(thread) - 1} follow-up tweet(s) added after the tweet")
         dead = None
     else:
-        if not main:
-            return None, "X no longer has the tweet, and the clip doesn't show it"
-        ctext, cpics, date = clip_tweet(lines, main)
+        ctext, cpics, date = clip_tweet(lines, main) if main else ([], [], None)
         if not ctext and not any(picture_kind(p) in ("big", "animation") for p in cpics):
-            return None, "X no longer has the tweet, and the clip doesn't show it"
-        name, screen = main["name"] or main["handle"], main["handle"]
-        body = "\n".join(ctext)
-        texts.append(body)
-        k = blks.index(main)
-        to = next((re.search(r"Replying to \[?@(\w+)", lines[i]) for i in main["lines"]
-                   if "Replying to" in lines[i]), None)
-        if k and to and blks[k - 1]["handle"].lower() == to.group(1).lower():
-            p = blks[k - 1]
-            ptxt = "\n".join(clip_tweet(lines, p)[0])
-            if ptxt:
-                texts.append(ptxt)
-                quote_lines += [f"Replying to {p['name'] or p['handle']} (@{p['handle']}): “{flat(ptxt, 200)}”", ""]
-        if body:
-            quote_lines += quote_tweet_lines(body)
-        dead = f"X: tweet not found, checked {rec['checked']}"
-        notes_.append("X no longer has this tweet: card made from the clip, marked #deadLink")
+            # the page never loaded, and X has no copy: a card for the link, with what the note's title says
+            m = EVERNOTE_TITLE_TEXT.match(note.heading)
+            name, screen = (m and m.group("name")) or f"@{handle}", handle
+            body = (m and m.group("text")) or ""
+            date = snowflake_date(tid)
+            if body:
+                texts.append(body)
+                quote_lines += quote_tweet_lines(body)
+            dead = f"X: tweet not found, checked {rec['checked']}; the clip shows only Twitter's page"
+            notes_.append("the page never loaded and X no longer has the tweet: a card for the link"
+                          + (", its text from the note's title" if body else ""))
+            main = None
+        else:
+            name, screen = main["name"] or main["handle"], main["handle"]
+            body = "\n".join(ctext)
+            texts.append(body)
+            k = blks.index(main)
+            to = next((re.search(r"Replying to \[?@(\w+)", lines[i]) for i in main["lines"]
+                       if "Replying to" in lines[i]), None)
+            if k and to and blks[k - 1]["handle"].lower() == to.group(1).lower():
+                p = blks[k - 1]
+                ptxt = "\n".join(clip_tweet(lines, p)[0])
+                if ptxt:
+                    texts.append(ptxt)
+                    quote_lines += [f"Replying to {p['name'] or p['handle']} (@{p['handle']}): “{flat(ptxt, 200)}”", ""]
+            if body:
+                quote_lines += quote_tweet_lines(body)
+            dead = f"X: tweet not found, checked {rec['checked']}"
+            notes_.append("X no longer has this tweet: card made from the clip, marked #deadLink")
     all_text = norm("\n".join(texts))
     m = EVERNOTE_TITLE.match(note.heading)
     clip_name = (main and main["name"]) or (m and m.group("name"))
@@ -423,6 +440,8 @@ def extract(note: Note):
             run, start = [lines[i]], i
         last = i
     close()
+    if t is None and main is None and owner:
+        return None, "X no longer has the tweet, and the clip shows text in a layout the rules don't read"
     for chunk in above + below:
         notes_.append(f"kept text: {flat(chunk, 120)}")
 
@@ -446,7 +465,7 @@ def extract(note: Note):
     text = "\n".join(out) + "\n\n___\n" + note.footer_with_tag("#twitter", "#deadLink" if dead else None)
     if not note.text.endswith("\n"):
         text = text.rstrip("\n")
-    layout = ("X" if t else "clip") + (" + thread" if len(thread) > 1 else "")
+    layout = ("X" if t else "clip" if main else "link only") + (" + thread" if len(thread) > 1 else "")
     added_rels = {rel for _, rel in added}
     return Result(note.name, "twitter", layout, text, kept + [p for p in card_pics if p not in added_rels],
                   sorted(set(dropped)), above + below, notes_, added), None
