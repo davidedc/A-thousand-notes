@@ -1,4 +1,4 @@
-"""Rename the Untitled-N notes that are now tweet cards after their heading.
+"""Rename the Untitled-N and note-tweet-N notes that are now tweet cards after their heading.
 
 The new name is made from the heading the way notes-to-vault named the vault's notes (its build.slug:
 the heading's ASCII words joined by "-", cut at a word boundary within 80 characters), with the
@@ -20,7 +20,7 @@ import unicodedata
 
 from .common import VAULT, WORK, move_fsnotes_cache, picture_ref, sha1
 
-UNTITLED = re.compile(r"^Untitled-\d+$")
+UNTITLED = re.compile(r"^(?:Untitled|note-tweet)-\d+$")
 HANDLE = re.compile(r"^\*\*\[.*?\]\(.*?\)\*\* · \S+ · @(\w+)", re.M)
 PLAN = WORK / "rename-plan.json"
 
