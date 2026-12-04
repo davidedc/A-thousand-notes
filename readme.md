@@ -28,6 +28,7 @@ Luckily, Evernote still supported a legacy client, from which I could bulk-expor
 * **`checkMentionsOfAssetsPostAssetsDirectoryMove.py`** checks that every folder in `assets/` is linked by the note with the same name, and that every file in it is linked. It only reports, unless you pass `-f`. It now also recognises pictures with alt text and plain links, and it finds a folder's note directly, so a run over 35k notes takes minutes instead of hours.
 * **`relink-tweet-screenshots.py`** is new. The tweet notes made by `download/download-tweet` had lost the link to their screenshot (`note-tweet-…-screenshot.png`). It puts the picture back at the end of each note's body, keeping the files' dates, with a backup. It was run once, on 1,478 notes.
 * **`link-unlinked-assets.py`** is new. It links every file in `assets/<note>/` that its note doesn't link, using FSNotes' own attachment form `![](assets/<note>/<file>)` for documents as well as pictures. Most of these files had an old link that pointed to the vault's previous location (`file:///…/notes-vault/assets/<note>/`); it fixes those links where they are, and adds the others at the end of the note. Dry run by default; it keeps the files' dates and makes a backup. It was run once: 100 links fixed and 1 added, in 77 notes. After it, `checkMentionsOfAssetsPostAssetsDirectoryMove.py` should find no unlinked files.
+* **`cleanup-after-fsnotes.py`** is new: run it after deleting, restoring or adding notes in FSNotes (with FSNotes quit). FSNotes 7.6.2 doesn't keep the vault's one-folder-per-note layout: deleting a note moves its pictures into the Trash's `i/` and `files/` without updating the note's links, and leaves its `assets/<note>/` folder behind; restoring it puts the files in the vault's `i/` and `files/`; it sometimes copies a picture instead of moving it; new notes are `.markdown` files. The script gathers a deleted note's files next to it in the Trash (so Empty Trash and a restore work), moves restored or pasted files back into `assets/<note>/`, sets aside identical copies, renames `.markdown` to `.md`, and reports notes that link to a deleted note. It only reports unless you pass `--yes`. The docstring has the details.
 
 
 ### Scripts at a glance
@@ -40,6 +41,7 @@ Luckily, Evernote still supported a legacy client, from which I could bulk-expor
   * `printTags.sh`
   * the one-line `find …` recipes in the `.txt` files
 * Fixing links: `relink-tweet-screenshots.py` and `link-unlinked-assets.py` (dry run unless you pass `--yes --backup <dir>`).
+* After using FSNotes: `cleanup-after-fsnotes.py <vault> [--yes]`.
 * Renaming and moving notes together with their `assets/<note-name>/` folder and the links to it:
   * `slugify-notes.py`
   * `change-note-name-asset-dir-name-and-assets-links.py`
