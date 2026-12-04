@@ -1,4 +1,6 @@
-"""Rename the Untitled-N and note-tweet-N notes that are now tweet cards after their heading.
+"""Rename notes whose name says nothing after their heading: Untitled-N, note-tweet-N and Shared-content-N
+notes that are now tweet cards, Google-Image-Result-for-… notes now headed after their page, and
+youtube-com-watch… notes headed with the video's title.
 
 The new name is made from the heading the way notes-to-vault named the vault's notes (its build.slug:
 the heading's ASCII words joined by "-", cut at a word boundary within 80 characters), with the
@@ -20,7 +22,12 @@ import unicodedata
 
 from .common import VAULT, WORK, move_fsnotes_cache, picture_ref, sha1
 
-UNTITLED = re.compile(r"^(?:Untitled|note-tweet)-\d+$")
+# names that say nothing, and when the note's heading is worth a name instead
+RULES = [
+    (re.compile(r"^(?:Untitled|note-tweet|Shared-content)-\d+$"), lambda h: " on Twitter" in h),
+    (re.compile(r"^Google-Image-Result-for-"), lambda h: not h.startswith("Google Image Result")),
+    (re.compile(r"^youtube-com-watch"), lambda h: not re.match(r"(?:https?://|www\.|youtube\.com)", h)),
+]
 HANDLE = re.compile(r"^\*\*\[.*?\]\(.*?\)\*\* · \S+ · @(\w+)", re.M)
 PLAN = WORK / "rename-plan.json"
 
@@ -59,11 +66,9 @@ def build(log=print):
     texts = {n: (VAULT / f"{n}.md").read_text(encoding="utf-8") for n in names}
     todo, skipped = [], []
     for old in names:
-        if not UNTITLED.match(old):
-            continue
         first = texts[old].split("\n", 1)[0]
         heading = first[2:].strip() if first.startswith("# ") else ""
-        if " on Twitter" not in heading:
+        if not heading or not any(rx.match(old) and ok(heading) for rx, ok in RULES):
             continue
         linkers = [n for n in names if n != old and (f"{old}.md" in texts[n] or f"assets/{old}/" in texts[n])]
         if linkers:

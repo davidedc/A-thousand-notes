@@ -27,6 +27,14 @@ The footer and the tags stay as they were, with a tag for the site added. What t
 
 * `dupes`: notes that are cards of the same tweet (their first card links it), as the two families above left them, merged into one: the one with a heading its owner wrote, else the first saved. It gets the tags of all of them and, under its card, what only another note had (a video link, a picture that looks different, or a fuller copy of the same screenshot), copied into its own folder. The other notes go to `set-aside-N/` with their folders. Notes that only name a tweet as the source of a picture, each with its own tags, are not merged, nor notes another note links.
 
+* `tidy`: any note: spacer pixels, small pictures whose bytes are in 3+ notes (logos, share buttons), redirect links pointed at their target, tracking parameters, "Google Image Result for …" headings named after the page.
+
+* `imdb`, `vimeo`: Evernote clips of an IMDb title page or a Vimeo video become cards (Vimeo's from its oEmbed service, `fetch vimeo`); dead videos are marked #deadLink.
+
+* `furniture`: in Evernote web clips, whole lines that are only a button or notice ("Reply", "Share", "Sign in", "Advertisement"…); headings, labels, prices, "Tags:" and © lines stay.
+
+* `pagedupes`, `carddupes`: the same page clipped twice (same text and pictures), or saved twice as a single card, merged like `dupes` (tags united; pictures carried; for pages, differing lines listed, not carried).
+
 The last step, `rename`, gives the `Untitled-N` and `note-tweet-N` notes that are now tweet cards a name made from their heading, the way notes-to-vault named the vault's notes (the heading's ASCII words joined by `-`, cut at a word boundary within 80 characters, the author's @handle when the name has none, `-2`, `-3`… when a name is taken). Each note's folder is renamed with it and its picture links rewritten; its dates stay.
 
 ## Use
@@ -35,7 +43,7 @@ Run it from this folder. FSNotes must be quit for `apply` and `undo`.
 
 ```
 python3 -m clips build [family…]    # dry run: preview, plan and a review page; the vault is only read
-python3 -m clips fetch [youtube|twitter]   # ask YouTube for missing titles and pictures; ask X for the tweets
+python3 -m clips fetch [youtube|twitter|vimeo]   # ask YouTube for missing titles and pictures; ask X for the tweets
 python3 -m clips build [family…]    # again, to use what was fetched
 python3 -m clips apply [--yes]      # only checks without --yes
 python3 -m clips undo [--yes]       # puts back the notes and files of the last apply

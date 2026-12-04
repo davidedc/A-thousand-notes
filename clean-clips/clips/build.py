@@ -49,7 +49,7 @@ def check(note, r):
 def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
     items = []
     prev = WORK / "preview"
-    grouping = dupes.page_groups if fam == "pagedupes" else dupes.groups
+    grouping = {"pagedupes": dupes.page_groups, "carddupes": dupes.card_groups}.get(fam, dupes.groups)
     for base, new, added, removed, flags, group in dupes.build_plan(notes, log, grouping):
         if base in plan["notes"] or any(n in plan["notes"] for n in removed):
             continue                                 # a note another family of this build changes
@@ -73,11 +73,13 @@ def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
         stats[f"{fam}: groups merged"] += 1
         stats[f"{fam}: notes merged away"] += len(removed)
         stats[f"{fam}: files set aside"] += len(aside)
-    what = "clips of the same page with the same text and pictures" if fam == "pagedupes" else "cards of the same tweet"
+    what = {"pagedupes": "clips of the same page with the same text and pictures",
+            "carddupes": "a single card of the same page"}.get(fam, "cards of the same tweet")
     intro = (f"<p>{len(items)} groups of notes that are {what}; each is merged into the note "
              f"on the left, and the others are set aside with their files (moved out of the vault on apply, "
              f"not deleted). Nothing in the vault has changed yet.</p>")
-    title = "Clean clips: pages clipped twice" if fam == "pagedupes" else "Clean clips: duplicate tweets"
+    title = {"pagedupes": "Clean clips: pages clipped twice", "carddupes": "Clean clips: the same link saved twice"}.get(
+        fam, "Clean clips: duplicate tweets")
     (WORK / f"review-{fam}.html").write_text(review.page(title, intro, items), encoding="utf-8")
 
 
@@ -98,7 +100,7 @@ def build(families=None, log=print):
             if rel and rel.startswith("assets/"):
                 linked_by.setdefault(rel, set()).add(name)
     for fam in families:
-        if fam in ("dupes", "pagedupes"):
+        if fam in ("dupes", "pagedupes", "carddupes"):
             build_dupes(notes, plan, linked_by, stats, log, fam)
             continue
         mod = FAMILIES[fam]

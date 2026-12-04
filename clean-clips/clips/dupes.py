@@ -100,6 +100,16 @@ def groups(notes):
     return {t: sorted(v) for t, v in by.items() if len(v) > 1}
 
 
+def card_groups(notes):
+    """Notes that are a single card of the same page (not a tweet): the same link saved twice."""
+    by = defaultdict(list)
+    for name, note in notes.items():
+        cards = CARD.findall(note.text)
+        if len(cards) == 1 and not tweet_of(note):
+            by[re.sub(r"^https?://(www\.|m\.)?", "", cards[0]).rstrip("/").lower()].append(name)
+    return {u: sorted(v) for u, v in by.items() if len(v) > 1}
+
+
 SOURCE_LINE = re.compile(r"^<?(https?://\S+?)>?$")
 
 
@@ -144,16 +154,17 @@ def page_groups(notes):
     return out
 
 
-def merge(names, notes, linked, pages=False):
+def merge(names, notes, linked, pages=False, cards=False):
     """(base name, new text, added [(src, rel)], removed names, flags) for one group, or (None, reason)."""
     for n in names:
         if linked.get(n):
             return None, f"{n} is linked from {sorted(linked[n])[0]}"
     ns = [notes[n] for n in names]
-    ranked = sorted(ns, key=lambda n: (not own_heading(n), dates(n)[0] or "9999", n.name))
+    done = re.compile(r"^(?:DONE|done|Done)\b")
+    ranked = sorted(ns, key=lambda n: (cards and not done.match(n.heading), not own_heading(n), dates(n)[0] or "9999", n.name))
     base, others = ranked[0], ranked[1:]
     flags = []
-    if not pages and sum(1 for n in ns if own_heading(n)) > 1:
+    if not pages and not cards and sum(1 for n in ns if own_heading(n)) > 1:
         flags.append("more than one heading written by hand: the others are kept as lines under the card")
     text, tags = split_tags(base.text)
     for n in others:
@@ -164,7 +175,11 @@ def merge(names, notes, linked, pages=False):
     base_lines = {l.strip() for l in base.text.split("\n")}
     added, extra = [], []
     for n in others:
-        if own_heading(n) and n.heading != base.heading and not pages:
+        squash = lambda h: re.sub(r"[\W_]+", "", re.sub(r"\s+-\s+IMDb$|^(?:DONE|done|Done)\b:?", "", h)).lower()
+        card_title = re.search(r"^\*\*\[(.*?)\]\(", base.text, re.M)
+        if (own_heading(n) and n.heading != base.heading and not pages
+                and not (cards and (squash(n.heading) in squash(base.heading)
+                                    or (card_title and squash(n.heading) == squash(card_title.group(1)))))):
             extra.append(n.heading)
         mine = card_lines(n)
         body = n.body.split("\n")[1:]
@@ -177,9 +192,12 @@ def merge(names, notes, linked, pages=False):
             base_lines.update(l.strip() for l in own_text)       # carried once, even if two notes have it
             extra.append("\n".join(own_text))
             flags.append(f"text carried from {n.name}: {own_text[0].strip()[:80]}")
+        card_pic = re.search(r"^\[!\[[^\]]*\]\(([^)\s]+)\)\]\(", n.text, re.M)
         for rel in pictures(n.text):
             if not (VAULT / rel).is_file():
                 continue
+            if cards and card_pic and picture_path(card_pic.group(1)) == rel:
+                continue                                  # the other copy's card picture
             lk = look(rel)
             match = next((path for h, path in have if same_look(lk, h)), None)
             fuller = match and os.path.getsize(VAULT / rel) > 1.25 * os.path.getsize(match)
@@ -236,7 +254,7 @@ def build_plan(notes, log=print, grouping=groups):
                 linked[t].add(name)
     out, skipped = [], []
     for tid, g in sorted(grouping(notes).items()):
-        r, why = merge(g, notes, linked, pages=grouping is page_groups)
+        r, why = merge(g, notes, linked, pages=grouping is page_groups, cards=grouping is card_groups)
         if r is None:
             skipped.append((g, why))
             continue
