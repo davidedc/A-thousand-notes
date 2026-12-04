@@ -23,6 +23,8 @@ The footer and the tags stay as they were, with a tag for the site added. What t
 
 * `twitter`: Evernote notes whose body ends with the bare URL of a tweet and that hold some of Twitter's page (the login and cookie banners, "Something went wrong", the counts of retweets and likes). The card is made from what X's embed service says about the tweet: its text with links shown in full, its date, the tweet it quotes, a short line for the tweet it replies to, its pictures (a still for a video), and the author's follow-ups that the clip shows. The author's name is the one the clip shows, from when the tweet was saved. When X no longer has the tweet, the card is made from the clip (2016–2020 page layouts) and marked as a dead link; when the clip doesn't show the tweet either (a page that failed to load), the note is left as it is. A heading that says nothing ("Untitled", "Shared content") becomes `<author> on Twitter: “<start of the tweet>”`, as in the cards imported from Apple Notes.
 
+* `notetweet`: the `note-tweet-<n>` notes saved in 2021–2022, which hold a tweet as Twitter's embed widget drew it, a list of its videos, its URL and a screenshot. The screenshot becomes the card's picture; the text comes from X (the widget's copy lost the tweet's line breaks), or from the note's copy when X no longer has the tweet; below it come the tweet's animation (the larger of the two GIFs saved for each video), its photos and its video links. The widget's avatars, icons, buttons and the screenshot's second copy go, and the note gets a `#twitter` tag line.
+
 ## Use
 
 Run it from this folder. FSNotes must be quit for `apply` and `undo`.

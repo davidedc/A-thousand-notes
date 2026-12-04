@@ -69,15 +69,19 @@ def fetch_youtube(retry=False, log=print):
 
 def fetch_twitter(retry=False, log=print):
     """X's embed service (cdn.syndication.twimg.com) for every tweet a clip needs, then the tweets'
-    pictures from pbs.twimg.com (the "large" size; a still for a video). Answers go to
-    WORK/fetch/twitter.json, pictures to WORK/fetch/twitter/."""
-    from . import twitter
-    want = []
+    pictures from pbs.twimg.com (the "large" size; a still for a video), except for note-tweet notes,
+    which have them. Answers go to WORK/fetch/twitter.json, pictures to WORK/fetch/twitter/."""
+    from . import notetweet, twitter
+    want, with_pictures = [], set()
     for f in sorted(VAULT.iterdir()):
         if f.suffix == ".md":
             note = Note.read(f.stem)
             if twitter.is_family(note):
-                want += twitter.ids_to_fetch(note)
+                ids = twitter.ids_to_fetch(note)
+                want += ids
+                with_pictures.update(ids)
+            elif notetweet.is_family(note):            # these notes have the pictures: only the text is asked
+                want += notetweet.ids_to_fetch(note)
     out = WORK / "fetch" / "twitter"
     out.mkdir(parents=True, exist_ok=True)
     path = twitter.FETCHED_FILE
@@ -102,7 +106,7 @@ def fetch_twitter(retry=False, log=print):
         except Exception as e:
             rec["status"] = f"error: {type(e).__name__}"
         n_pics = 0
-        if rec.get("status") == 200:
+        if rec.get("status") == 200 and tid in with_pictures:
             for t in (rec["tweet"], rec["tweet"].get("quoted_tweet") or {}):
                 for m in t.get("mediaDetails", []):
                     url = m["media_url_https"]

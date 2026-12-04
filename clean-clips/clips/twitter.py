@@ -231,6 +231,57 @@ def quote_tweet_lines(text):
     return lines
 
 
+def from_x(t, tid, follow_ids=()):
+    """The card's parts from X's answer for tweet `tid`: author, date, text, the lines of the card's quote
+    (the tweet it replies to, the tweet, the tweet it quotes, the author's follow-ups among `follow_ids`
+    that reply to it), and the pictures and videos."""
+    name, screen, date = t["user"]["name"], t["user"]["screen_name"], when(t)
+    quote_lines, media, texts, extra_kind = [], [], [], None
+    body = tweet_text(t)
+    texts.append(body)
+    parent = t.get("parent")
+    if parent and parent.get("user"):
+        ptxt = tweet_text(parent)
+        texts.append(ptxt)
+        quote_lines += [("REPLYING", parent['user']['name'], parent['user']['screen_name'], ptxt), ""]
+    if body:
+        quote_lines += quote_tweet_lines(body)
+    media += t.get("mediaDetails", [])
+    if media and media[0].get("type") in ("video", "animated_gif"):
+        extra_kind = "GIF" if media[0]["type"] == "animated_gif" else "video"
+    q = t.get("quoted_tweet")
+    if q and q.get("user"):
+        qtxt = tweet_text(q)
+        texts.append(qtxt)
+        qurl = f"https://twitter.com/{q['user']['screen_name']}/status/{q['id_str']}"
+        quote_lines += ["", f"Quoting [{q['user']['name']} (@{q['user']['screen_name']})]({qurl})"
+                        + (f" · {when(q)}" if when(q) else "") + ":"]
+        quote_lines += ["> " + l if l else ">" for l in quote_tweet_lines(qtxt)] if qtxt else []
+        media += q.get("mediaDetails", [])
+    thread = {tid}
+    for sid in sorted(follow_ids, key=int):
+        f = fetched(sid).get("tweet")
+        if (f and f["user"]["screen_name"].lower() == screen.lower()
+                and f.get("in_reply_to_status_id_str") in thread):
+            thread.add(sid)
+            ftxt = tweet_text(f)
+            texts.append(ftxt)
+            if ftxt:
+                quote_lines += [""] + quote_tweet_lines(ftxt)
+            media += f.get("mediaDetails", [])
+    return dict(name=name, screen=screen, date=date, body=body, quote_lines=quote_lines, media=media,
+                extra_kind=extra_kind, texts=texts, thread=thread)
+
+
+def resolve_replying(quote_lines, name, screen):
+    """The "Replying to" line, once the card's name is known: the same author goes by the card's name."""
+    for k, x in enumerate(quote_lines):
+        if isinstance(x, tuple):
+            _, pname, pscreen, ptxt = x
+            pname = name if pscreen.lower() == screen.lower() else pname
+            quote_lines[k] = f"Replying to {pname} (@{pscreen}): “{flat(ptxt, 200)}”"
+
+
 def extract(note: Note):
     """Returns (Result, None), or (None, reason) for a note left as it is."""
     handle, tid = source(note)
@@ -248,39 +299,9 @@ def extract(note: Note):
     # --- what the card says
     quote_lines, media, texts, extra_kind, thread = [], [], [], None, set()
     if t:
-        name, screen, date = t["user"]["name"], t["user"]["screen_name"], when(t)
-        body = tweet_text(t)
-        texts.append(body)
-        parent = t.get("parent")
-        if parent and parent.get("user"):
-            ptxt = tweet_text(parent)
-            texts.append(ptxt)
-            quote_lines += [("REPLYING", parent['user']['name'], parent['user']['screen_name'], ptxt), ""]
-        if body:
-            quote_lines += quote_tweet_lines(body)
-        media += t.get("mediaDetails", [])
-        if media and media[0].get("type") in ("video", "animated_gif"):
-            extra_kind = "GIF" if media[0]["type"] == "animated_gif" else "video"
-        q = t.get("quoted_tweet")
-        if q and q.get("user"):
-            qtxt = tweet_text(q)
-            texts.append(qtxt)
-            qurl = f"https://twitter.com/{q['user']['screen_name']}/status/{q['id_str']}"
-            quote_lines += ["", f"Quoting [{q['user']['name']} (@{q['user']['screen_name']})]({qurl})"
-                            + (f" · {when(q)}" if when(q) else "") + ":"]
-            quote_lines += ["> " + l if l else ">" for l in quote_tweet_lines(qtxt)] if qtxt else []
-            media += q.get("mediaDetails", [])
-        thread = {tid}
-        for sid in sorted(ids_to_fetch(note)[1:], key=int):
-            f = fetched(sid).get("tweet")
-            if (f and f["user"]["screen_name"].lower() == screen.lower()
-                    and f.get("in_reply_to_status_id_str") in thread):
-                thread.add(sid)
-                ftxt = tweet_text(f)
-                texts.append(ftxt)
-                if ftxt:
-                    quote_lines += [""] + quote_tweet_lines(ftxt)
-                media += f.get("mediaDetails", [])
+        x = from_x(t, tid, ids_to_fetch(note)[1:])
+        name, screen, date, body, extra_kind = x["name"], x["screen"], x["date"], x["body"], x["extra_kind"]
+        quote_lines, media, texts, thread = x["quote_lines"], x["media"], x["texts"], x["thread"]
         if len(thread) > 1:
             notes_.append(f"the author's {len(thread) - 1} follow-up tweet(s) added after the tweet")
         dead = None
@@ -314,11 +335,7 @@ def extract(note: Note):
         if clip_name and clip_name != name:
             name = clip_name                       # the name when the tweet was saved; X gives today's
 
-    for k, x in enumerate(quote_lines):           # the replied-to author by the card's name if it's the same person
-        if isinstance(x, tuple):
-            _, pname, pscreen, ptxt = x
-            pname = name if pscreen.lower() == screen.lower() else pname
-            quote_lines[k] = f"Replying to {pname} (@{pscreen}): “{flat(ptxt, 200)}”"
+    resolve_replying(quote_lines, name, screen)
 
     # --- the clip's lines: page, tweet, or the note owner's
     main_lines = set()

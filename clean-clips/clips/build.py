@@ -5,10 +5,10 @@ import os
 import shutil
 from collections import Counter
 
-from . import review, twitter, youtube
+from . import notetweet, review, twitter, youtube
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
-FAMILIES = {"youtube": youtube, "twitter": twitter}
+FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet}
 
 
 def check(note, r):
@@ -21,6 +21,8 @@ def check(note, r):
     new_body, new_footer = new.rsplit(FOOTER_SEP, 1)
     old_dates, new_dates = old_footer.rsplit("\n", 1)[0], new_footer.rstrip("\n").rsplit("\n", 1)[0]
     if TAG_LINE.match(old_footer.rsplit("\n", 1)[-1]) and old_dates != new_dates:
+        problems.append("footer changed")
+    if not TAG_LINE.match(old_footer.rsplit("\n", 1)[-1]) and not new_footer.startswith(old_footer):
         problems.append("footer changed")
     if not set(note.tags()) <= set(new_footer.split()):
         problems.append("a tag was lost")
