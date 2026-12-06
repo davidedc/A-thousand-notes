@@ -26,7 +26,7 @@ def _get(url, timeout=20):
 
 
 def fetch_youtube(retry=False, log=print):
-    from . import ytheading
+    from . import headinglink, ytcard, ytheading
     for f in sorted(VAULT.iterdir()):
         if f.suffix == ".md":
             note = Note.read(f.stem)
@@ -34,6 +34,13 @@ def fetch_youtube(retry=False, log=print):
                 youtube.extract(note)                   # fills youtube.WANTS
             elif ytheading.is_family(note):
                 youtube.WANTS.add(ytheading.video(note))
+            elif ytcard.is_family(note):
+                youtube.WANTS.update(ytcard.wanted(note))
+            elif headinglink.is_family(note):
+                for _, _, u in headinglink.addresses(note.heading):
+                    m = re.search(r"(?:youtube\.com/watch\?(?:\S*?&)?v=|youtu\.be/)([\w-]{11})", u)
+                    if m:
+                        youtube.WANTS.add(m.group(1))
     out = WORK / "fetch" / "youtube"
     out.mkdir(parents=True, exist_ok=True)
     path = youtube.FETCHED_FILE
@@ -142,13 +149,15 @@ def fetch_twitter(retry=False, log=print):
 def fetch_vimeo(retry=False, log=print):
     """Vimeo's oEmbed service for every video a clip links, then its thumbnail from i.vimeocdn.com. Only the
     video's number is sent. Answers go to WORK/fetch/vimeo.json, thumbnails to WORK/fetch/vimeo/<id>.jpg."""
-    from . import vimeo
+    from . import headinglink, vimeo
     want = []
     for f in sorted(VAULT.iterdir()):
         if f.suffix == ".md":
             note = Note.read(f.stem)
             if vimeo.is_family(note):
                 want.append(vimeo.source(note))
+            elif headinglink.is_family(note):
+                want += [m.group(1) for _, _, u in headinglink.addresses(note.heading) if (m := re.search(r"vimeo\.com/(\d+)", u))]
     out = WORK / "fetch" / "vimeo"
     out.mkdir(parents=True, exist_ok=True)
     path = vimeo.FETCHED_FILE

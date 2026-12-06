@@ -5,9 +5,11 @@
   share and follow buttons, smileys, an author's avatar; and share icons named after a site
   (tumblr.png…). Only a picture alone on its line (or alone inside a link) is dropped.
 * Redirect links: Google's /url?q= and /imgres?imgrefurl=, YouTube's /redirect?q=, Facebook's
-  l.php?u= links become the address they lead to (it is in the link itself: nothing is fetched).
+  l.php?u=, Tumblr's t.umblr.com/redirect?z= links become the address they lead to (it is in the link
+  itself: nothing is fetched).
 * Tracking parameters: utm_…, fbclid, gclid, igshid, Mailchimp's and others are dropped from links;
-  si and feature only from YouTube and Spotify links.
+  si and feature only from YouTube and Spotify links. A feed's tracking left as text right after a link
+  (":+somefeed+(Some+Feed)&utm_content=…", where the link was cut at its "?") goes too.
 * "Google Image Result for <picture address>" headings name the page the picture came from, and the
   picture links to the full-size original.
 * Website icons: a picture at most 32 px that is a site's icon (named favicon…, or an .ico file
@@ -127,6 +129,8 @@ def target_of(url):
         t = q.get("u")
     elif re.match(r"^(www\.)?tumblr\.com$", host) and p.path == "/dashboard/iframe":
         t = q.get("src")
+    elif host == "t.umblr.com" and p.path == "/redirect":
+        t = q.get("z")
     return t if t and re.match(r"https?://", t) else None
 
 
@@ -151,7 +155,12 @@ def fix_url(url):
     return base + ("?" + sep.join(keep) if keep else "") + (hashmark + frag)
 
 
+FEED_TAIL = re.compile(r"(?<=\))(?::\+[^\s\[\]]*?)?&utm_[a-z]+=[^\s\[\]]*")   # a feed's tracking cut off its link
+
+
 def fix_urls(line):
+    line = FEED_TAIL.sub("", line)
+
     def one(m):
         u = m.group(0)
         tail = ""
@@ -244,6 +253,8 @@ def extract(note):
                 continue                       # a blank line that would double up where a picture went
         else:
             removed_since_text = False
+        if FEED_TAIL.search(line):
+            changes.append(f"link: a feed's tracking after it dropped: {FEED_TAIL.search(line).group(0)[:80]}")
         new = fix_urls(line)
         if new != line:
             for a, b in zip(URL.findall(line), URL.findall(new)):

@@ -12,9 +12,11 @@
   files in the note's folder, assets/<note>/embedded-N.<type>, and linked like any other picture; one that
   is byte for byte a file the note already has links that file instead.
 - Text decoded the wrong way when it was clipped (UTF-8 read as Windows-1252: "â€™" for "’", "Ã©" for "é",
-  "Â©" for "©") is read back the right way, outside code. Only a run that turns into one ordinary character
-  (a letter with an accent, a quotation mark, a dash, ©, °, «…) changes; a note whose odd characters are
-  meant (code golf in Unicode) keeps them.
+  "Â©" for "©", "ã‚¢" for "ア") is read back the right way, outside code. Only a run that turns into one
+  ordinary character (a letter with an accent, a quotation mark, a dash, ©, °, «, an arrow, Japanese kana, a
+  Chinese character) changes; a note whose odd characters are meant (code golf in Unicode) keeps them. A
+  closing quotation mark that lost its last byte ("â€" before a space) and a no-break space that lost its
+  second ("andÂ more") are read back too.
 - Invisible characters a page left in the text (zero-width space, byte-order mark, word joiner) go, outside
   code; the zero-width joiners that hold emoji and some scripts together stay.
 """
@@ -34,23 +36,75 @@ MOJIBAKE = re.compile("[\u00c2-\u00f4][\u0080-\u00bf\u0152\u0153\u0160\u0161\u01
                       "\u20ac\u2122]{1,2}")
 
 
+def as_bytes(run):
+    """The bytes a run was read from: each character back to its Windows-1252 byte, or, for the five bytes
+    Windows-1252 leaves undefined (kept as control characters), to that byte."""
+    out = bytearray()
+    for c in run:
+        try:
+            out += c.encode("cp1252")
+        except UnicodeEncodeError:
+            if ord(c) > 255:
+                return None
+            out.append(ord(c))
+    return bytes(out)
+
+
+def ordinary(ch):
+    return ("\u00a0" <= ch <= "\u024f" or "\u2010" <= ch <= "\u2044" or ch in "\u20ac\u2122"
+            or "\u2190" <= ch <= "\u21ff"                      # arrows
+            or "\u3040" <= ch <= "\u30ff" or "\u4e00" <= ch <= "\u9fff")   # Japanese kana, Chinese characters
+
+
 def mended(run):
     """The character a run of mis-decoded UTF-8 stands for, or None when it isn't an ordinary one."""
-    for enc in ("cp1252", "latin-1"):
-        try:
-            ch = run.encode(enc).decode("utf-8")
-        except (UnicodeEncodeError, UnicodeDecodeError):
-            continue
-        if len(ch) == 1 and ("\u00a0" <= ch <= "\u024f" or "\u2010" <= ch <= "\u2044" or ch in "\u20ac\u2122"):
-            return "\u00a0" if ch == "\u00a0" else ch
+    b = as_bytes(run)
+    try:
+        ch = b.decode("utf-8") if b else ""
+    except UnicodeDecodeError:
+        return None
+    if len(ch) == 1 and ordinary(ch):
+        return ch
     return None
+
+
+# A closing quotation mark (E2 80 9D) whose last byte, undefined in Windows-1252, was dropped: "â€" left before
+# a space or a mark. The other quotation marks and dashes keep their last byte, so they read back above.
+LOST_QUOTE = re.compile("\u00e2\u20ac(?=[\\s\\].,;:)!?]|$)")
+# A no-break space (C2 A0) whose second byte became an ordinary space somewhere on the way: "Â " after a word.
+LOST_NBSP = re.compile("(?<=[^\\W\\d_]|[.,;:])\u00c2(?= )")
+
+
+# A Japanese or Chinese character whose middle or last byte (A0, a no-break space) became an ordinary space.
+WIDE_NBSP = re.compile("[\u00e3-\u00e9](?: [\u0080-\u00bf\u0152-\u203a\u20ac\u2122]|[\u0080-\u00bf\u0152-\u203a\u20ac\u2122] )")
+
+
+def wide(m):
+    b = as_bytes(m.group(0).replace(" ", "\u00a0"))
+    try:
+        ch = b.decode("utf-8") if b else ""
+    except UnicodeDecodeError:
+        return m.group(0)
+    return ch if len(ch) == 1 and ("\u3040" <= ch <= "\u30ff" or "\u4e00" <= ch <= "\u9fff") else m.group(0)
 
 
 def fix_mojibake(line):
     def one(m):
         ch = mended(m.group(0))
         return (" " if ch == "\u00a0" else ch) if ch else m.group(0)
-    return MOJIBAKE.sub(one, line)
+
+    def part(t):
+        return WIDE_NBSP.sub(wide, LOST_NBSP.sub("", LOST_QUOTE.sub("\u201d", MOJIBAKE.sub(one, t))))
+    pieces = re.split(r"(`[^`\n]+`)", line)                 # inline code keeps what it shows
+    return "".join(x if i % 2 else part(x) for i, x in enumerate(pieces))
+
+
+def garbled(body):
+    if "mojibake" in body.lower():                           # a note about it shows it on purpose
+        return False
+    body = re.sub(r"`[^`\n]+`", "", body)
+    return (any(mended(m.group(0)) for m in MOJIBAKE.finditer(body)) or bool(LOST_QUOTE.search(body))
+            or bool(LOST_NBSP.search(body)))
 
 
 ZERO_WIDTH = re.compile("[\u200b\ufeff\u2060\u180e]")   # invisible; the joiners U+200C/U+200D stay (emoji, scripts)
@@ -59,7 +113,7 @@ ZERO_WIDTH = re.compile("[\u200b\ufeff\u2060\u180e]")   # invisible; the joiners
 def is_family(note):
     body = re.sub(r"```.*?```", "", note.body, flags=re.S)
     return ("data:image" in note.body or bool(ENTITY.search(PROTECT.sub("", body)))
-            or any(mended(m.group(0)) for m in MOJIBAKE.finditer(body)) or bool(ZERO_WIDTH.search(body)))
+            or garbled(body) or bool(ZERO_WIDTH.search(body)))
 
 
 def unescape(m):
@@ -95,8 +149,7 @@ def about_entities(note):
 
 def extract(note):
     body, notes_, added = note.body, [], []
-    if about_entities(note) and "data:image" not in note.body and not any(
-            mended(m.group(0)) for m in MOJIBAKE.finditer(note.body)):
+    if about_entities(note) and "data:image" not in note.body and not garbled(note.body):
         return None, "a note about entities: they stay"
     k = 0
 
@@ -139,7 +192,7 @@ def extract(note):
     for i, l in enumerate(lines):
         if l.lstrip().startswith("```"):
             in_code = not in_code
-        if not in_code and i > 0:
+        if not in_code and i > 0 and "mojibake" not in note.body.lower():
             new = fix_mojibake(l)
             if new != l:
                 n += 1

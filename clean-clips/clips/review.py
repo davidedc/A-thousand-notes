@@ -102,3 +102,15 @@ def page(title, intro, items, vault=VAULT):
             + "</section>")
     parts.append("</body></html>")
     return "\n".join(parts)
+
+
+def headings_page(title, intro, items):
+    """A light page for a family that changes only headings: each note's heading before and after."""
+    def first(t):
+        return next((l[2:] for l in t.split("\n") if l.startswith("# ")), t.split("\n", 1)[0])
+    rows = "".join(f"<tr><td>{html.escape(first(it['before']))}</td><td>{html.escape(first(it['after']))}</td>"
+                   f"<td><small>{html.escape(it['name'])}</small></td></tr>" for it in items)
+    return (f"<!DOCTYPE html><meta charset='utf-8'><title>{html.escape(title)}</title><style>"
+            f"body{{font:14px -apple-system,sans-serif;margin:20px}}td{{vertical-align:top;border-bottom:1px solid #eee;"
+            f"padding:4px 8px;max-width:560px}}small{{color:#888}}</style><h2>{html.escape(title)}</h2>{intro}"
+            f"<table><tr><th>Heading before</th><th>After</th><th>Note</th></tr>{rows}</table>")

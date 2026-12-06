@@ -34,6 +34,11 @@ address ("Dweet <number>: …"), or the name of the blog they came from. And not
 heading their owner wrote get a description with no title ("keep_title"): the heading stays, and the
 description under it lets a search find what is in the picture.
 
+Round 8 covers more file-name headings ("DSC_0042", "8f3a…e1", "(640x480)"), more owner's headings
+(keep_title), and every picture of a series the series family merges into a gallery (keep_title, so its
+description goes with its pictures). Any note whose first card repeats the old heading as its label gets the
+new title as the label, as a Reader item's does.
+
 An answer that records the note's pictures ("pics") applies only while the note shows those pictures, so
 it can't reach another note that later took the same name.
 """
@@ -110,7 +115,7 @@ FILE_ENDS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".bmp", ".tif", 
 
 def is_family(note):
     d = descriptions().get(note.name)
-    if d is None:
+    if d is None or LABEL in note.body:                  # none for it, or it has its description already
         return False
     if "pics" in d:                                      # chosen when it was described: its pictures must match
         return d["pics"] == pictures(note)
@@ -133,14 +138,15 @@ def extract(note):
     if not title or title.lower() == "untitled" or not re.search(r"[A-Za-z0-9]", title):
         return None, "no usable title"
     reader = READER_TAG in note.footer
-    if reader:                                              # the card line takes the new title as its label
-        lines = rest.split("\n")
-        first = next(k for k, l in enumerate(lines) if l.strip())
-        m = CARD_LINE.match(lines[first].strip())
-        if m:
+    lines = rest.split("\n")
+    first = next((k for k, l in enumerate(lines) if l.strip()), None)
+    m = CARD_LINE.match(lines[first].strip()) if first is not None else None
+    if m:
+        old_label = re.match(r"^\*\*\[((?:[^\]\\]|\\.)*)\]", lines[first].strip()).group(1).replace("\\[", "[").replace("\\]", "]")
+        if reader or old_label.strip() == note.heading.strip():     # the card line takes the new title as its label
             label = title.replace("[", "\\[").replace("]", "\\]")
             lines[first] = f"**[{label}]({m.group(1)})**{m.group(2)}"
-        rest = "\n".join(lines)
+            rest = "\n".join(lines)
     sources = [u for u in dict.fromkeys(saved_from(p) for p in pics) if u] if note.heading == "Feedbin" else []
     tail = "".join(f"\n\nSaved from <{u}>" for u in sources)
     site = note.heading.strip()
