@@ -143,7 +143,8 @@ def extract(note):
     m = CARD_LINE.match(lines[first].strip()) if first is not None else None
     if m:
         old_label = re.match(r"^\*\*\[((?:[^\]\\]|\\.)*)\]", lines[first].strip()).group(1).replace("\\[", "[").replace("\\]", "]")
-        if reader or old_label.strip() == note.heading.strip():     # the card line takes the new title as its label
+        if (reader or old_label.strip() == note.heading.strip()) and not re.search(r" on (?:Twitter|X)$", old_label):
+            # the card line takes the new title as its label (a tweet card keeps "<author> on Twitter")
             label = title.replace("[", "\\[").replace("]", "\\]")
             lines[first] = f"**[{label}]({m.group(1)})**{m.group(2)}"
             rest = "\n".join(lines)

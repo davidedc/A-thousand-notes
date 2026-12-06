@@ -36,7 +36,7 @@ RULES = [
     (re.compile(r"^Google-Image-Result-for-"), lambda h: not h.startswith("Google Image Result")),
     (re.compile(r"^youtube-com-watch"), lambda h: not re.match(r"(?:https?://|www\.|youtube\.com)", h)),
 ]
-NOTE_LINK = re.compile(r"\[((?:\\.|[^\]\\])*)\]\(([^()\s]+)\.md\)")
+NOTE_LINK = re.compile(r"\[((?:\\.|\[[^\[\]\n]*\]|[^\[\]\\])*)\]\(([^()\s]+)\.md\)")   # "[[P] A title…](…)" too
 HANDLE = re.compile(r"^\*\*\[.*?\]\(.*?\)\*\* · \S+ · @(\w+)", re.M)
 PLAN = WORK / "rename-plan.json"
 

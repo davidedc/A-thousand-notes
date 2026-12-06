@@ -458,3 +458,83 @@ def fetch_wayback(retry=False, log=print):
     path.write_text(json.dumps(have, indent=1) + "\n")
     n = sum(1 for u in want if have.get(u, {}).get("snapshot"))
     log(f"wayback: {n} of {len(want)} addresses have a copy; {sum(1 for u in want if have.get(u, {}).get('article'))} redirects resolved")
+
+
+def fetch_tweetwayback(retry=False, log=print):
+    """For each tweet card headed only "<author> on Twitter" whose text X does not give (tweetheading.py), the
+    Wayback Machine's copy of the tweet's page closest to the note's created date, from its availability API,
+    and the tweet's text from that copy's description. Only the tweet's address and the date are sent; never
+    one with your own user name. Answers go to WORK/fetch/tweetwayback.json, keyed by the tweet's number."""
+    import html as html_
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    from concurrent.futures import ThreadPoolExecutor
+    from . import deadlinks, tweetheading
+
+    path = WORK / "fetch" / "tweetwayback.json"
+    have = json.loads(path.read_text()) if path.exists() else {}
+    want = {}
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix != ".md":
+            continue
+        note = Note.read(f.stem)
+        if not tweetheading.is_family(note):
+            continue
+        w = tweetheading.wanted(note)
+        if w and not deadlinks.PRIVATE.search(w[1]):
+            m = re.search(r"created: (\d{4})-(\d\d)-(\d\d)", note.footer)
+            want[w[0]] = (w[1], "".join(m.groups()) if m else "2015")
+    todo = [t for t in want if t not in have or (retry and not have[t].get("text"))]
+    log(f"{len(want)} tweets without text; {len(todo)} not asked yet")
+
+    def get(url, tries=4):
+        for k in range(tries):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
+                    return r.status, r.read()
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 502, 503, 504) and k < tries - 1:
+                    time.sleep(10 * (k + 1))
+                    continue
+                return e.code, b""
+            except Exception:
+                if k < tries - 1:
+                    time.sleep(5 * (k + 1))
+                    continue
+                return None, b""
+
+    def ask(tid):
+        url, date = want[tid]
+        status, data = get("https://archive.org/wayback/available?" + urllib.parse.urlencode({"url": url, "timestamp": date}))
+        rec = {"status": status, "date": date}
+        try:
+            c = json.loads(data).get("archived_snapshots", {}).get("closest") if data else None
+        except ValueError:
+            c = None
+        if c and c.get("available") and str(c.get("status", "200")) == "200":
+            ts = c["timestamp"]
+            rec["snapshot"] = re.sub(r"^http://", "https://", c["url"])
+            rec["snapshot_date"] = f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}"
+            st, page = get(f"https://web.archive.org/web/{ts}id_/{url}")
+            page = page.decode("utf-8", "replace")
+            title = re.search(r"(?is)<title>(.*?)</title>", page)
+            og = (re.search(r'<meta\s+(?:property|name)="og:description"\s+content="([^"]*)"', page)
+                  or re.search(r'content="([^"]*)"\s+(?:property|name)="og:description"', page))
+            if og and title and re.search(r" on (?:Twitter|X)", html_.unescape(title.group(1))):
+                t = html_.unescape(og.group(1)).strip()
+                if t.startswith("“") and t.endswith("”"):
+                    rec["text"] = t[1:-1].strip()
+        return tid, rec
+
+    done = 0
+    with ThreadPoolExecutor(4) as pool:
+        for tid, rec in pool.map(ask, todo):
+            have[tid] = rec
+            done += 1
+            if done % 50 == 0:
+                path.write_text(json.dumps(have, indent=1, ensure_ascii=False) + "\n")
+                log(f"  {done}/{len(todo)}")
+    path.write_text(json.dumps(have, indent=1, ensure_ascii=False) + "\n")
+    log(f"tweetwayback: {sum(1 for t in want if have.get(t, {}).get('text'))} of {len(want)} tweets have their text from a copy")

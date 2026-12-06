@@ -6,9 +6,9 @@ import re
 import shutil
 from collections import Counter
 
-from . import (consent, deadlinks, described, dupes, firstline, fullheading, furniture, googlesearch, headinglink,
-               headingtwice, htmlfix, imdb, linkcard, notetweet, reader, review, rules, series, shortlinks, signatures,
-               sitename, tags, tco, tidy, twitter, urlheading, vimeo, youtube, ytcard, ytheading)
+from . import (consent, deadlinks, described, dupes, firstline, footers, fullheading, furniture, googlesearch, headinglink,
+               headingtwice, htmlfix, imdb, linkcard, notetweet, oldfiles, reader, retitle, review, rules, series, shortlinks,
+               signatures, sitename, tags, tco, tidy, tweetheading, twitter, urlheading, vimeo, youtube, ytcard, ytheading)
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
 FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture,
@@ -16,7 +16,8 @@ FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tid
             "urlheading": urlheading, "ytheading": ytheading, "htmlfix": htmlfix, "tco": tco, "shortlinks": shortlinks,
             "deadlinks": deadlinks, "firstline": firstline, "sitename": sitename, "headingtwice": headingtwice,
             "linkcard": linkcard, "tags": tags, "googlesearch": googlesearch, "fullheading": fullheading,
-            "ytcard": ytcard, "headinglink": headinglink, "rules": rules}
+            "ytcard": ytcard, "headinglink": headinglink, "rules": rules, "oldfiles": oldfiles, "footers": footers,
+            "tweetheading": tweetheading, "retitle": retitle}
 # A build runs the families named, in the order named; a note one family changed is handed to the next as it
 # left it, so one note can be cleaned by several (its plan entry says "reader+deadlinks"). Dupes families
 # go first: a note they merge or set aside is not handed on.
@@ -123,11 +124,12 @@ def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
     (WORK / f"review-{fam}.html").write_text(review.page(title, intro, items), encoding="utf-8")
 
 
-EMPTY_HEADING = re.compile(r"^(?:untitled(?: note| quick note)?(?: \d+)?|new note)$", re.I)
+EMPTY_HEADING = re.compile(r"^(?:untitled(?: note| quick note)?(?: \d+)?|new note|note(?: \d{4}-\d\d-\d\d \d\d:\d\d)?)$", re.I)
 
 
 def build_empty(notes, plan, linked_by, stats, log):
-    """empty: notes with nothing in them, under a heading that says nothing ("Untitled", "New Note"), are
+    """empty: notes with nothing in them, under a heading that says nothing ("Untitled", "New Note", "Note", an
+    Apple Notes date such as "Note 2020-01-31 09:15"), are
     set aside like a merged duplicate (moved out of the vault on apply, not deleted). One that another note
     links is left."""
     items = []
