@@ -14,6 +14,7 @@ import os
 import re
 from collections import defaultdict
 from datetime import datetime
+from difflib import SequenceMatcher
 
 from PIL import Image
 
@@ -108,6 +109,54 @@ def card_groups(notes):
         if len(cards) == 1 and not tweet_of(note):
             by[re.sub(r"^https?://(www\.|m\.)?", "", cards[0]).rstrip("/").lower()].append(name)
     return {u: sorted(v) for u, v in by.items() if len(v) > 1}
+
+
+def bookmark_groups(notes):
+    """Short notes that are the same page bookmarked more than once: at most three lines under the heading, and
+    one address among them (a card's, or the source line's), the same in each. A site's front page or a
+    dashboard is not one page, and notes holding different pictures (not the same picture at another size)
+    are pictures saved one by one, not bookmarks: neither is merged. Lines one note has and another lacks are carried into the note kept. A note
+    merged away that other notes link (an Apple Notes folder's index) has those links pointed at the note kept."""
+    by = defaultdict(list)
+    for name, note in notes.items():
+        body = [l.strip() for l in note.body.split("\n")[1:] if l.strip()]
+        links = set(re.findall(r"https?://[^\s)\]>]+", "\n".join(body)))
+        if body and len(body) <= 3 and len(links) == 1 and not tweet_of(note):
+            u = re.sub(r"^https?://(?:www\.|m\.)?", "", next(iter(links))).rstrip("/").lower()
+            by[u].append(name)
+    out = {}
+    for u, names in by.items():
+        path = re.sub(r"^[^/]+", "", u).strip("/")
+        if len(names) < 2 or not path or re.fullmatch(r"(?:dashboard|home|index\.\w+|blog|news)", path):
+            continue
+        sets = []
+        for n in names:
+            note = notes[n]
+            card_pic = re.search(r"^\[!\[[^\]]*\]\(([^)\s]+)\)\]\(", note.text, re.M)
+            pics = [look(r) for r in pictures(note.text)
+                    if (VAULT / r).is_file() and not (card_pic and picture_path(card_pic.group(1)) == r)]
+            if pics:
+                sets.append(pics)
+        alike = all(len(a) == len(sets[0]) and all(any(same_look(x, y) for y in sets[0]) for x in a) for a in sets[1:])
+        if alike and not different_notes([notes[n] for n in names], u):
+            out[u] = sorted(names)
+    return out
+
+
+def different_notes(ns, address):
+    """Whether notes citing the same page are different notes: two headings written by hand that say different
+    things (two ideas from one article, a task about the page beside a clip of it), not the page's title twice
+    with a word changed, nor its address."""
+    squash = lambda h: re.sub(r"[\W_]+", "", h).lower()
+    where = squash(address)
+    hands = [squash(n.heading) for n in ns if own_heading(n)]
+    hands = [h for h in hands if h and not (where[:40] in h or h in where)]
+    for i, a in enumerate(hands):
+        for b in hands[i + 1:]:
+            if a in b or b in a or SequenceMatcher(None, a, b).ratio() >= 0.8:
+                continue
+            return True
+    return False
 
 
 def exact_groups(notes):
@@ -268,7 +317,7 @@ def build_plan(notes, log=print, grouping=groups):
     out, skipped = [], []
     for tid, g in sorted(grouping(notes).items()):
         r, why = merge(g, notes, linked, pages=grouping in (page_groups, exact_groups), cards=grouping is card_groups,
-                       relink=grouping is exact_groups)
+                       relink=grouping in (exact_groups, bookmark_groups))
         if r is None:
             skipped.append((g, why))
             continue

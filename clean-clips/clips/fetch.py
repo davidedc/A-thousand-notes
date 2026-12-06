@@ -538,3 +538,73 @@ def fetch_tweetwayback(retry=False, log=print):
                 log(f"  {done}/{len(todo)}")
     path.write_text(json.dumps(have, indent=1, ensure_ascii=False) + "\n")
     log(f"tweetwayback: {sum(1 for t in want if have.get(t, {}).get('text'))} of {len(want)} tweets have their text from a copy")
+
+
+def fetch_pagetitles(retry=False, log=print):
+    """The title of each page whose address stands alone on a line in a note's text (addresscard.py): the page
+    is asked of its own site, with the address alone, and only its first 300 kB is read, for its og:title or
+    <title>. Addresses addresscard.askable refuses (keys, tokens, files, your own user name…) are never sent.
+    Answers go to WORK/fetch/pagetitles.json, keyed by address."""
+    import html as html_
+    import time
+    import urllib.error
+    import urllib.request
+    from concurrent.futures import ThreadPoolExecutor
+    from . import addresscard
+    from .furniture import keep_as_is
+
+    path = WORK / "fetch" / "pagetitles.json"
+    have = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    want = []
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix != ".md" or f.stem in keep_as_is():
+            continue
+        for _, u in addresscard.bare_lines(Note.read(f.stem)):
+            if not addresscard.search_label(u) and addresscard.askable(u):
+                want.append(u)
+    want = list(dict.fromkeys(want))
+    todo = [u for u in want if u not in have or (retry and not have[u].get("title"))]
+    log(f"{len(want)} addresses; {len(todo)} not asked yet")
+
+    def ask(u):
+        rec = {"checked": time.strftime("%Y-%m-%d")}
+        try:
+            req = urllib.request.Request(u, headers={**UA, "Accept": "text/html,*/*;q=0.5"})
+            with urllib.request.urlopen(req, timeout=25) as r:
+                rec["status"] = r.status
+                rec["final"] = r.geturl()
+                ctype = r.headers.get("Content-Type", "")
+                if "html" not in ctype.lower():
+                    rec["type"] = ctype[:60]
+                    return u, rec
+                raw = r.read(300_000)
+                cs = re.search(r"charset=([\w-]+)", ctype) or re.search(rb'<meta[^>]+charset=["\']?([\w-]+)', raw[:4000], re.I)
+                enc = (cs.group(1).decode() if isinstance(cs.group(1), bytes) else cs.group(1)) if cs else "utf-8"
+                try:
+                    page = raw.decode(enc, "replace")
+                except LookupError:
+                    page = raw.decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            rec["status"] = e.code
+            return u, rec
+        except Exception as e:
+            rec["status"] = None
+            rec["error"] = type(e).__name__
+            return u, rec
+        og = (re.search(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', page, re.I)
+              or re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:title', page, re.I))
+        t = re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
+        title = (og.group(1) if og else t.group(1) if t else "")
+        rec["title"] = re.sub(r"\s+", " ", html_.unescape(html_.unescape(title))).strip()[:300]
+        return u, rec
+
+    done = 0
+    with ThreadPoolExecutor(6) as pool:
+        for u, rec in pool.map(ask, todo):
+            have[u] = rec
+            done += 1
+            if done % 50 == 0:
+                path.write_text(json.dumps(have, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+                log(f"  {done}/{len(todo)}")
+    path.write_text(json.dumps(have, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    log(f"pagetitles: {sum(1 for u in want if have.get(u, {}).get('title'))} of {len(want)} pages gave a title")

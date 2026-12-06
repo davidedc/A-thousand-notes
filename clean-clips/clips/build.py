@@ -6,9 +6,9 @@ import re
 import shutil
 from collections import Counter
 
-from . import (ampersands, consent, deadlinks, described, dupes, firstline, footers, fullheading, furniture, googlesearch, headinglink,
+from . import (addresscard, ampersands, consent, deadlinks, described, dupes, firstline, footers, fullheading, furniture, googlesearch, headinglink,
                headingtwice, htmlfix, imdb, leftovers, linkcard, notetweet, oldfiles, reader, retitle, review, rules, series, shortlinks,
-               signatures, sitename, tags, tco, tidy, tweetheading, twitter, urlheading, vimeo, youtube, ytcard, ytheading)
+               signatures, sitemenus, sitename, tags, tco, tidy, tweetheading, twitter, urlheading, vimeo, youtube, ytcard, ytheading)
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
 FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture,
@@ -17,7 +17,8 @@ FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tid
             "deadlinks": deadlinks, "firstline": firstline, "sitename": sitename, "headingtwice": headingtwice,
             "linkcard": linkcard, "tags": tags, "googlesearch": googlesearch, "fullheading": fullheading,
             "ytcard": ytcard, "headinglink": headinglink, "rules": rules, "oldfiles": oldfiles, "footers": footers,
-            "tweetheading": tweetheading, "retitle": retitle, "ampersands": ampersands, "leftovers": leftovers}
+            "tweetheading": tweetheading, "retitle": retitle, "ampersands": ampersands, "leftovers": leftovers,
+            "sitemenus": sitemenus, "addresscard": addresscard}
 # A build runs the families named, in the order named; a note one family changed is handed to the next as it
 # left it, so one note can be cleaned by several (its plan entry says "reader+deadlinks"). Dupes families
 # go first: a note they merge or set aside is not handed on.
@@ -58,7 +59,7 @@ def check(note, r, known=()):
     return problems
 
 
-DUPES = ("dupes", "pagedupes", "carddupes", "exactdupes", "series")
+DUPES = ("dupes", "pagedupes", "carddupes", "exactdupes", "series", "bookmarkdupes")
 
 
 def linkers_of(notes, name):
@@ -71,7 +72,7 @@ def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
     items = []
     prev = WORK / "preview"
     grouping = {"pagedupes": dupes.page_groups, "carddupes": dupes.card_groups,
-                "exactdupes": dupes.exact_groups}.get(fam, dupes.groups)
+                "exactdupes": dupes.exact_groups, "bookmarkdupes": dupes.bookmark_groups}.get(fam, dupes.groups)
     planned = series.build_plan(notes, log) if fam == "series" else dupes.build_plan(notes, log, grouping)
     for base, new, added, removed, flags, group in planned:
         if base in plan["notes"] or any(n in plan["notes"] for n in removed):
@@ -90,20 +91,27 @@ def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
                                 "sha1_before": sha1(VAULT / f"{n}.md"), "sha1_after": None, "set_aside": files,
                                 "notes": [], "add": []}
             aside += files
-        for linker in sorted({l for n in removed for l in linkers_of(notes, n)} - set(group) - set(plan["notes"])):
-            text = notes[linker].text
+        for linker in sorted({l for n in removed for l in linkers_of(notes, n)} - set(group)):
+            earlier = plan["notes"].get(linker)
+            if earlier and earlier["layout"] != "links pointed at the note kept":
+                continue                             # a note another step of this build changes or sets aside
+            out_l = prev / f"{linker}.md"
+            start = out_l.read_text(encoding="utf-8") if earlier else notes[linker].text    # an index linking
+            text = start                                                                     # several groups
             for n in removed:
                 text = re.sub(r"\]\(" + re.escape(n) + r"\.md\)", f"]({base}.md)", text)
-            if text == notes[linker].text:
+            if text == start:
                 continue
-            out_l = prev / f"{linker}.md"
             out_l.write_text(text, encoding="utf-8")
+            said = f"links to {', '.join(removed)} → {base}"
             plan["notes"][linker] = {"family": fam, "layout": "links pointed at the note kept",
                                      "sha1_before": sha1(VAULT / f"{linker}.md"), "sha1_after": sha1(out_l),
-                                     "set_aside": [], "notes": [f"links to {', '.join(removed)} → {base}"], "add": []}
+                                     "set_aside": [], "notes": (earlier["notes"] if earlier else []) + [said], "add": []}
+            items = [i for i in items if i["name"] != linker]
             items.append({"name": linker, "family": fam, "layout": "links pointed at the note kept",
                           "before": notes[linker].text, "after": text, "dropped": [], "notes": [], "added": {}})
-            stats[f"{fam}: linking notes relinked"] += 1
+            if not earlier:
+                stats[f"{fam}: linking notes relinked"] += 1
         before = notes[base].text + "".join(f"\n\n---\n\n**Merged in, then set aside: {n}.md**\n\n{notes[n].text}"
                                             for n in removed)
         items.append({"name": base, "family": fam, "layout": f"{len(group)} notes", "before": before,
@@ -114,12 +122,14 @@ def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
     what = {"series": "pictures saved one by one under the same heading",
             "pagedupes": "clips of the same page with the same text and pictures",
             "exactdupes": "the same note twice (same heading, same text)",
+            "bookmarkdupes": "the same page bookmarked more than once",
             "carddupes": "a single card of the same page"}.get(fam, "cards of the same tweet")
     intro = (f"<p>{len(items)} groups of notes that are {what}; each is merged into the note "
              f"on the left, and the others are set aside with their files (moved out of the vault on apply, "
              f"not deleted). Nothing in the vault has changed yet.</p>")
     title = {"series": "Clean clips: picture series made galleries", "pagedupes": "Clean clips: pages clipped twice", "carddupes": "Clean clips: the same link saved twice",
-             "exactdupes": "Clean clips: the same note twice"}.get(
+             "exactdupes": "Clean clips: the same note twice",
+             "bookmarkdupes": "Clean clips: the same bookmark saved again"}.get(
         fam, "Clean clips: duplicate tweets")
     (WORK / f"review-{fam}.html").write_text(review.page(title, intro, items), encoding="utf-8")
 

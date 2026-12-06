@@ -9,11 +9,20 @@
   card, its source address), or with no link left at all ("Read more…"). One that is the note's only link to
   the rest of the article stays, and so does a sentence ("Read more about the method here: …").
 
+- an empty numbered item ("1." alone, before a picture, a list or a heading; before a line of text it is a
+  ranking and stays), and a line that is only "•", "|" or "#";
+- a heading inside a note that says nothing ("# Screen clip", "# Untitled Quick Note"), kept from notes Evernote
+  merged: a section break ("- - - -") in its place, or nothing when it starts or ends the text;
+- a page's markers and counters: "_Page 2_", a share counter ("8k" over "SHARES"), "See it on Scoop.it, via …";
+- Evernote's "**Author:**" line when it names you (your names are in owner-names.txt in the work folder);
+- a picture shown a second time in the same note, on a line of its own, and a card (its picture and its title
+  line) the note already shows above.
+
 Notes listed in keep-as-is.txt are left alone.
 """
 import re
 
-from .common import Result
+from .common import PICTURE, WORK, Result, picture_path
 from .furniture import keep_as_is
 
 EMPTY_ITEM = re.compile(r"^\s*[*-]\s*$")
@@ -24,6 +33,35 @@ READER_LINK = re.compile(r"^\s*[*-] .*\]\(https?://www\.google\.com/reader/")
 READ_MORE = re.compile(r"^\s*(?:[*-] )?\[?(?:read more|continue reading|read the full (?:story|article|post)|read the rest"
                        r"|view (?:the )?(?:full|original) (?:post|article)|read the original)(?: of this (?:story|post|article))?\b", re.I)
 LINK = re.compile(r"\[(?:[^\[\]]|\[[^\]]*\])*\]\(([^)\s]+)\)")
+EMPTY_NUMBER = re.compile(r"^\s*\d{1,3}\.\s*$")
+LONE_MARK = re.compile(r"^(?:•|\||#{1,6})$")
+INNER_HEADING = re.compile(r"^#{1,6} (?:Untitled(?: Quick)?(?: Note)?|Screen ?clip|Snapshot|New Note)$", re.I)
+RULE_LINE = re.compile(r"^(?:- - - -|---+|\*\*\*+|___+|\* \* \*)$")
+PAGE_MARK = re.compile(r"^_Page \d{1,3}_$")
+COUNT = re.compile(r"^\d+(?:[.,]\d+)?[kKmM]?$")
+SCOOPIT = re.compile(r"^\[See it on Scoop\.it\]\(")
+AUTHOR = re.compile(r"^\*\*Author:\*\*\s*(.+?)\s*$")
+PIC_LINE = re.compile(r"^(?:\[!\[[^\]]*\]\(([^)\s]+)\)\]\([^)]*\)|!\[[^\]]*\]\(([^)\s]+)\))$")
+_owners = None
+
+
+def owners():
+    """Your own names, one a line, from owner-names.txt in the work folder: an Evernote "Author:" line that
+    names you says nothing."""
+    global _owners
+    if _owners is None:
+        f = WORK / "owner-names.txt"
+        _owners = {l.strip().lower() for l in f.read_text(encoding="utf-8").splitlines() if l.strip()} if f.exists() else set()
+    return _owners
+
+
+def next_kind(lines, i):
+    nb = next((x.strip() for x in lines[i + 1:] if x.strip()), "")
+    if not nb:
+        return "end"
+    if nb.startswith(("![", "[![", "#")) or re.match(r"(?:[*-]|\d+\.) |\d{1,3}\.$", nb):
+        return "structure"
+    return "text"
 URL = re.compile(r"https?://[^\s)\]>]+")
 
 
@@ -50,7 +88,7 @@ def read_more(lines, i):
 def changes(note):
     lines = note.body.split("\n")
     marks, code, new = {}, False, {}
-    things = None
+    things, seen, cards = None, set(), set()
     for i, l in enumerate(lines):
         if l.lstrip().startswith("```"):
             code = not code
@@ -75,14 +113,55 @@ def changes(note):
             marks[i] = "Google Reader"
         elif read_more(lines, i):
             marks[i] = "read more"
+        elif EMPTY_NUMBER.match(l) and next_kind(lines, i) != "text":
+            marks[i] = "empty list item"            # "2." before a line of text is a ranking: it stays
+        elif LONE_MARK.match(s):
+            marks[i] = "lone mark"
+        elif INNER_HEADING.match(s):
+            before = [x.strip() for x in lines[1:i] if x.strip() and j_ok(x)]
+            if before and not RULE_LINE.match(prev.strip()) and next_kind(lines, i) != "end":
+                new[i] = "- - - -"                  # it parted notes Evernote merged: a section break
+            marks[i] = "heading that says nothing"
+        elif PAGE_MARK.match(s):
+            marks[i] = "page marker"
+        elif s == "SHARES":
+            marks[i] = "share counter"
+            j = next((j for j in range(i - 1, 0, -1) if lines[j].strip()), None)
+            if j is not None and COUNT.match(lines[j].strip()):
+                marks[j] = "share counter"
+        elif SCOOPIT.match(s):
+            marks[i] = "Scoop.it"
+        elif AUTHOR.match(s) and AUTHOR.match(s).group(1).lower() in owners():
+            marks[i] = "author line (you)"
+        if i not in marks and PIC_LINE.match(s):
+            m = PIC_LINE.match(s)
+            rel = picture_path(m.group(1) or m.group(2))
+            card_next = i + 1 < len(lines) and lines[i + 1].lstrip().startswith("**[")
+            if card_next:                                 # a card's picture goes with its card
+                key = (s, lines[i + 1].strip())
+                if key in cards:
+                    marks[i] = marks[i + 1] = "card repeated"
+                cards.add(key)
+            elif rel and rel in seen:
+                marks[i] = "picture repeated"
+        for ref in PICTURE.findall(l):
+            r = picture_path(ref)
+            if r:
+                seen.add(r)
     return lines, marks, new
+
+
+def j_ok(line):
+    return not RULE_LINE.match(line.strip())
 
 
 def is_family(note):
     if note.name in keep_as_is():
         return False
     b = note.body
-    if not re.search(r"(?m)^\s*[*-]\s*$|\[\]\s*$|Google Reader|Things you can do|(?i:read more|continue reading|read the|view (?:the )?(?:full|original))", b):
+    if not re.search(r"(?m)^\s*[*-]\s*$|^\s*\d{1,3}\.\s*$|^(?:•|\||#{1,6})$|\[\]\s*$|Google Reader|Things you can do|"
+                     r"(?i:read more|continue reading|read the|view (?:the )?(?:full|original))|^#{1,6} (?i:untitled|screen ?clip|snapshot|new note)"
+                     r"|^_Page \d|^SHARES$|Scoop\.it|^\*\*Author:\*\*|!\[", b, re.M):
         return False
     return bool(changes(note)[1])
 
