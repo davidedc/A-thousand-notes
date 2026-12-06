@@ -608,3 +608,80 @@ def fetch_pagetitles(retry=False, log=print):
                 log(f"  {done}/{len(todo)}")
     path.write_text(json.dumps(have, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     log(f"pagetitles: {sum(1 for u in want if have.get(u, {}).get('title'))} of {len(want)} pages gave a title")
+
+
+def fetch_feedproxy(retry=False, log=print):
+    """Where each Feedburner link in the notes (feedproxy.google.com/~r/…, a service long gone) led: the
+    Wayback Machine's capture index is asked for captures of the link (matching on the item's id, so http and
+    https copies count), and a capture of the redirect is read, not followed, for the article's address. The
+    links alone are sent, to web.archive.org, one at a time and slowly, as the index asks. Answers go to
+    WORK/fetch/feedproxy.json, keyed by link."""
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    from .deadlinks import PRIVATE
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
+    path = WORK / "fetch" / "feedproxy.json"
+    have = json.loads(path.read_text()) if path.exists() else {}
+    want = set()
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix == ".md":
+            for m in re.finditer(r"https?://feedproxy\.google\.com/~r/[^\s)\]>*\"']+", f.read_text(encoding="utf-8", errors="replace")):
+                if not PRIVATE.search(m.group(0)):
+                    want.add(m.group(0))
+    todo = [u for u in sorted(want) if u not in have or have[u].get("error") or (retry and not have[u].get("article"))]
+    log(f"{len(want)} Feedburner links; {len(todo)} to ask")
+
+    def get(url):
+        for k in range(4):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=45) as r:
+                    return r.read(), None
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 502, 503, 504) and k < 3:
+                    time.sleep(20 * (k + 1))
+                    continue
+                return None, f"HTTP {e.code}"
+            except Exception as e:
+                if k < 3:
+                    time.sleep(10 * (k + 1))
+                    continue
+                return None, type(e).__name__
+        return None, "gave up"
+
+    for n, u in enumerate(todo, 1):
+        m = re.match(r"https?://(feedproxy\.google\.com/~r/[^/]+(?:/[^/~]+)?/~3/[^/]+/)", u)
+        key = m.group(1) if m else re.sub(r"^https?://", "", u)
+        q = urllib.parse.urlencode({"url": key, "matchType": "prefix", "output": "json", "limit": "20"})
+        data, err = get(f"https://web.archive.org/cdx/search/cdx?{q}")
+        rec = {"checked": time.strftime("%Y-%m-%d")}
+        if err:
+            rec["error"] = err
+        else:
+            rows = json.loads(data or b"[]")[1:]
+            rec["captures"] = len(rows)
+            for row in sorted(rows, key=lambda r: (str(r[4])[:1] != "3", r[1])):
+                if str(row[4])[:1] != "3":
+                    continue
+                try:
+                    opener.open(urllib.request.Request(f"https://web.archive.org/web/{row[1]}id_/{row[2]}", headers=UA), timeout=45)
+                except urllib.error.HTTPError as e:
+                    loc = re.sub(r"^(?:https?://web\.archive\.org)?/web/\d+(?:id_)?/", "", e.headers.get("Location", ""))
+                    if loc.startswith("http") and "feedproxy.google.com" not in loc and "feeds.feedburner" not in loc:
+                        rec["article"] = loc
+                        rec["capture"] = row[1]
+                        break
+                except Exception:
+                    pass
+                time.sleep(2)
+        have[u] = rec
+        path.write_text(json.dumps(have, indent=1) + "\n")
+        log(f"  {n}/{len(todo)} {'→ ' + rec['article'][:70] if rec.get('article') else rec.get('error') or str(rec.get('captures')) + ' captures'}")
+        time.sleep(3)
+    log(f"feedproxy: {sum(1 for u in want if have.get(u, {}).get('article'))} of {len(want)} links resolved")

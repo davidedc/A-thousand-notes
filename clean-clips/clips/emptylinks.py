@@ -1,0 +1,126 @@
+"""emptylinks: links whose address is empty, "[words]()", left where a clipped page had a button or a link
+the clipper could not keep. FSNotes shows them as links that go nowhere.
+
+- A button ("Vote up", "Reply", "Show context", "❲-❳", "Copied!", "Next") goes, and so does its line when
+  nothing but list marks or separators is left on it.
+- A menu whose links were lost (four or more list items in a row, each an empty link of up to four words:
+  "Shop", "Events", "Press") goes.
+- Any other words stay as plain text: "## [3. Write it down.]()" becomes "## 3. Write it down.". A "#word"
+  the words start with is escaped ("\\#word"), so FSNotes doesn't take it for a tag.
+
+An empty link written straight after a word or a bracket ("obj[key]()") is code, not a link. The note's
+heading, code and quoted code are left alone, and so are notes listed in keep-as-is.txt.
+"""
+import re
+
+from .common import Result
+from .furniture import keep_as_is
+
+EMPTY = re.compile(r"(?<![!\w\])])\[((?:[^\[\]\\\n]|\\.|!?\[[^\[\]\n]*\]\([^)\s]*\))*)\]\(\s*\)")
+BUTTON = re.compile(r"(?i)^(?:vote ?up|vote ?down|up ?vote|down ?vote|❲\s*[-–+]\s*❳|\[\s*[-–+]\s*\]|show context|context|"
+                    r"parent|permalink|reply|replies|add comment|comment|comments|share|e-?mail|mail|print|tweet|save|"
+                    r"report|hide|flag|edit|delete|embed|give award|copy|copied!?|show trimmed content|show (?:more|less)|"
+                    r"more|less|expand|collapse|load more comments|continue this thread|next|prev|previous|"
+                    r"\(\d+ child(?:ren)?\)|back|like|unlike|follow|unfollow|close|×|✕|↓|↑|rewind|play|pause|mute|unmute|"
+                    r"full ?screen|add ?this|(?:e-?mail|share|print)\s*\(opens in new window\)|)$")
+LEFT_OVER = re.compile(r"^[\s*\-+•·|,;/]*$")
+
+
+def fix_line(line):
+    """(new line or None to drop it, [(label, 'gone' | 'kept')])."""
+    done = []
+
+    def sub(m):
+        label = m.group(1)
+        if BUTTON.match(label.strip()):
+            done.append((label.strip(), "gone"))
+            return ""
+        done.append((label.strip(), "kept"))
+        return label
+
+    new = EMPTY.sub(sub, line)
+    if not done:
+        return line, []
+    if LEFT_OVER.match(new):
+        return None, done
+    new = re.sub(r"^(\s*(?:[*-] |\d+\. |#{1,6} )?)#(?=[^\W\d_])", r"\1\\#", new)   # not a tag
+    if any(k == "gone" for _, k in done):
+        indent = re.match(r"\s*", line).group(0)
+        new = indent + re.sub(r"(?<=\S)  +(?=\S)", " ", new.strip())
+    return new, done
+
+
+MENU_ITEM = re.compile(r"^\s*[*-] \[([^\[\]\n]{1,40})\]\(\s*\)\s*$")
+
+
+def dead_menus(lines):
+    """Line indexes of runs of four or more list items that are each an empty link of up to four words (blank
+    lines between them allowed): a page's menu whose links the clipper lost."""
+    out, cur = set(), []
+    for i, l in enumerate(lines + [""]):
+        if not l.strip() and i < len(lines):
+            continue
+        m = MENU_ITEM.match(l)
+        if m and len(m.group(1).split()) <= 4:
+            cur.append(i)
+            continue
+        if len(cur) >= 4:
+            out |= set(cur)
+        cur = []
+    return out
+
+
+def changes(note):
+    lines = note.body.split("\n")
+    out, marks, code = [], [], False
+    menus = dead_menus(lines)
+    for i, l in enumerate(lines):
+        if i in menus:
+            marks.append((l.strip(), None, [(MENU_ITEM.match(l).group(1), "gone")]))
+            continue
+        if l.lstrip().startswith("```"):
+            code = not code
+        if i == 0 or code or l.startswith(("    ", "\t")) or "](" not in l:
+            out.append(l)
+            continue
+        spans = re.findall(r"`[^`\n]*`", l)
+        work = re.sub(r"`[^`\n]*`", "\x00", l)
+        new, done = fix_line(work)
+        if not done:
+            out.append(l)
+            continue
+        if new is not None:
+            for s in spans:
+                new = new.replace("\x00", s, 1)
+        marks.append((l.strip(), None if new is None else new.strip(), done))
+        if new is None:
+            if out and not out[-1].strip() and i + 1 < len(lines) and not lines[i + 1].strip():
+                continue
+            continue
+        out.append(new)
+    return out, marks
+
+
+def is_family(note):
+    if note.name in keep_as_is() or "]()" not in note.body.replace("]( )", "]()"):
+        return False
+    return bool(changes(note)[1])
+
+
+def extract(note):
+    out, marks = changes(note)
+    if not marks:
+        return None, "nothing to change"
+    gone = sum(1 for _, _, d in marks for _, k in d if k == "gone")
+    kept = sum(1 for _, _, d in marks for _, k in d if k == "kept")
+    text = "\n".join(out)
+    text = re.sub(r"\n{3,}", "\n\n", text) if gone else text
+    return Result(note.name, "emptylinks", f"{gone} buttons gone, {kept} links made text",
+                  text + note.text[len(note.body):],
+                  notes=[f"{b} → {a if a is not None else '(line gone)'}" for b, a, _ in marks]), None
+
+
+def review_page(items, intro):
+    from .review import lines_page
+    return lines_page("Clean clips: links that go nowhere", intro, items,
+                      lambda it: [tuple(x.split(" → ", 1)) for x in it["notes"][:12]])

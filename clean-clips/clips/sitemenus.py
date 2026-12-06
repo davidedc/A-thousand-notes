@@ -1,6 +1,7 @@
 """sitemenus: a clipped page's own menus: runs of four or more list items in a row, each one short link (four
 words at most) to the site the note was clipped from: "Home", "About", "Music", "Film", "July 2012",
-"Contact". The site is the one in the note's source line (Evernote's last line) or, without one, in its first
+"Contact"; and a sidebar of three or more short headings, each over such links (up to eight words), four or
+more links in all ("Latest", "Most read", "From the archive"). The site is the one in the note's source line (Evernote's last line) or, without one, in its first
 card. Blank lines between the items don't break a run. A link into the page itself (a table of contents) is not
 a menu item, and on sites whose pages link each other as their content (GitHub, Wikipedia and other wikis: a
 "See also" list, a list of repositories) nothing is. A heading right before a run that has nothing else under it ("## Categories") goes with it. A
@@ -14,6 +15,7 @@ from .common import Result
 from .furniture import keep_as_is
 
 ITEM = re.compile(r"^\s*[*-] \[([^\[\]]{1,40})\]\((https?://[^)\s]+)\)\s*[•|·,]?\s*$")
+LONG_ITEM = re.compile(r"^\s*[*-] \[([^\[\]]{1,80})\]\((https?://[^)\s]+)\)\s*$")
 SOURCE = re.compile(r"^<?(https?://\S+?)>?$")
 CARD = re.compile(r"^\*\*\[.*?\]\((https?://[^)\s]+)\)\*\*")
 CONTENT_SITE = re.compile(r"(?:^|\.)(?:github\.com|gitlab\.com|wikipedia\.org|wikimedia\.org|wiktionary\.org|"
@@ -86,7 +88,43 @@ def runs(note):
             and (not after or after.startswith("#") or any(r2[0] > r[-1] and r2[0] == next(
                 (j for j in range(r[-1] + 1, len(lines)) if lines[j].strip()), -1) for r2 in out)) else None
         res.append((r[0], r[-1], r, head))
-    return res
+    for block in sidebars(lines, site, page):                 # menus under headings of their own
+        res = [r for r in res if not set(r[2]) <= set(block)]
+        if not any(set(r[2]) & set(block) for r in res):
+            res.append((block[0], block[-1], block, None))
+    return sorted(res)
+
+
+def sidebars(lines, site, page=None):
+    """Blocks of three or more short headings, each over links to the site (up to eight words), four or more
+    links in all: a site's sidebar ("Latest", "Most read", "From the archive", each with its links)."""
+    out, cur, heads, items, code = [], [], 0, 0, False
+
+    def close():
+        if heads >= 3 and items >= 4:
+            out.append(list(cur))
+
+    for i, l in enumerate(lines):
+        if l.lstrip().startswith("```"):
+            code = not code
+        if i == 0 or not l.strip():
+            continue
+        m = LONG_ITEM.match(l)
+        inward = any("#" in u and urlsplit(u).path.rstrip("/") == page for u in re.findall(r"\]\((https?://[^)\s]+)\)", l))
+        if inward:                                       # a table of contents of the page itself
+            close()
+            cur, heads, items = [], 0, 0
+        elif not code and re.match(r"^#{1,6} \S", l.strip()) and len(l.split()) <= 8:
+            heads += 1
+            cur.append(i)
+        elif not code and m and len(m.group(1).split()) <= 8 and base(m.group(2)) == site:
+            items += 1
+            cur.append(i)
+        else:
+            close()
+            cur, heads, items = [], 0, 0
+    close()
+    return out
 
 
 def is_family(note):
@@ -123,8 +161,9 @@ def extract(note):
         out.append(l)
     notes_ = []
     for _, _, items, h in rs:
-        labels = [ITEM.match(lines[i]).group(1).strip() for i in items]
-        notes_.append((f"{lines[h].strip()} + " if h is not None else "") + f"{len(items)} links: " + " · ".join(labels)[:400])
+        labels = [(LONG_ITEM.match(lines[i]).group(1).strip() if LONG_ITEM.match(lines[i]) else lines[i].strip()) for i in items]
+        n_links = sum(1 for i in items if LONG_ITEM.match(lines[i]))
+        notes_.append((f"{lines[h].strip()} + " if h is not None else "") + f"{n_links} links: " + " · ".join(labels)[:400])
     return Result(note.name, "sitemenus", f"{len(rs)} menu" + ("s" if len(rs) > 1 else ""),
                   "\n".join(out) + note.text[len(note.body):], notes=notes_), None
 
