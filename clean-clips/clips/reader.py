@@ -19,6 +19,9 @@ its own ("via [http://www.designboom.com/…](…)", "[pixelephant](http://zooto
 this page ( [via](http://…) )"): the card links that page, and the line goes. A "via" that is a picture's
 own address leaves the card on the ffffound page (the deadlinks family points it at the Wayback Machine). The item's text, pictures and "via" line stay; lines
 holding only spaces (Evernote's) become blank, and runs of blank lines one.
+
+Some items came over without the #starredItemsFromGoogleReader tag; they are recognised by the same layout
+(URL lines holding only the link, then the rule).
 """
 import re
 
@@ -34,7 +37,14 @@ IMAGE = re.compile(r"\.(?:jpe?g|png|gif|webp|bmp)(?:\?|$)", re.I)
 
 def is_family(note):
     lines = [l.strip() for l in note.body_lines() if l.strip()]
-    return "#starredItemsFromGoogleReader" in note.tags() and bool(lines) and lines[0].startswith("URL:")
+    if not lines or not lines[0].startswith("URL:"):
+        return False
+    if "#starredItemsFromGoogleReader" in note.tags():
+        return True
+    # The same layout without the tag: URL lines holding only the link, then the rule
+    m = URL_LINE.match(lines[0])
+    only_link = bool(re.fullmatch(r"\[[^\]]*\]\(\S+\)|<?https?://\S+>?", m.group(2).strip()))
+    return only_link and "- - - -" in lines[1:3]
 
 
 def target(rest):

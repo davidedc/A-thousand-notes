@@ -7,12 +7,22 @@ of a sentence stays. Prices, "Tags: …" lines and © credits stay: they can say
 labels ("## Comments", "**Related Content:**") stay too: what follows them would otherwise read as part
 of the page's own text.
 
-Two sites have their own rules. In a GitHub clip, a line goes when all it holds is links to GitHub's own
+Reader items and Evernote notes holding 10 or more links (a page pasted whole) are read the same way;
+other notes can be the owner's own writing, quoting such phrases, and are left alone. A line that links
+a discussion (a Hacker News item, a Reddit thread: "[Comments](…)") stays: it is where the talk is.
+
+A comment form goes when at least three of its fields stand close together ("Name", "Email", "Website",
+"Comment", "You may use these HTML tags and attributes: …"). Zootool's footer line (a link to its "zoo")
+goes from the pages clipped from it.
+
+Three sites have their own rules. In a GitHub clip, a line goes when all it holds is links to GitHub's own
 pages (Explore, Pricing, Marketplace, Terms, Privacy, "Contact GitHub"…) or one of its notices ("You can't
 perform that action at this time.", "Failed to load latest commit information.", "© 2020 GitHub, Inc."); a
 README's own "Code" or "Issues" heading stays. In a Wikipedia clip, its menus and notices go ("From
 Wikipedia, the free encyclopedia", "Open main menu", "Read in another language", "Content is available
-under CC BY-SA 3.0…", a lone "edit").
+under CC BY-SA 3.0…", a lone "edit"). In an Open Culture clip, its appeal ("Support Open Culture", "We're
+hoping to rely on our loyal readers…") goes, and so does its "Related Content:" label with the list of
+links to other Open Culture articles under it.
 """
 import re
 
@@ -48,7 +58,8 @@ JUNK = {
     "player": r"watch later|autoplay|unmute|tap to unmute|replay|0:00( / [\d:]+)?|[\d:]+ / [\d:]+|full ?screen",
 }
 GITHUB_PAGES = re.compile(
-    r"^https?://(?:(?:help|docs|shop|lab|services|resources|partner|enterprise|education|support|desktop|guides)\.github\.com"
+    r"^https?://(?:(?:help|docs|shop|lab|services|resources|partner|enterprise|education|support|desktop|guides|developer"
+    r"|training)\.github\.com"
     r"|githubstatus\.com|github\.community|opensource\.guide|github\.blog|(?:www\.)?github\.com/(?:explore|features|about|marketplace"
     r"|pricing|security|site/|contact|blog|status|events|topics|collections|enterprise|nonprofit|customer-stories|team"
     r"|education|join|login|logout|dashboard|trending|sponsors|business|personal|open-source|mobile|why-github|learn"
@@ -56,7 +67,8 @@ GITHUB_PAGES = re.compile(
 GITHUB_NOTICE = re.compile(r"^(?:you can.t perform that action at this time\.|failed to load latest commit information\."
                            r"|loading latest commit.*|© 20\d\d github, inc\.|desktop version|sign in sign up|join github today"
                            r"|clone with https|use git or checkout with svn using the web url\.|dismiss|why github\?"
-                           r"|you signed (?:in|out) (?:with|in) another tab or window\. reload to refresh your session\.)$")
+                           r"|(?:you (?:signed (?:in|out)|switched accounts) (?:with|in|on) another tab or window\. reload to refresh"
+                           r" your session\.\s*)+)$")
 WIKI_NOTICE = re.compile(r"^(?:from wikipedia, the free encyclopedia|jump to (?:navigation|search)|open main menu|about wikipedia"
                          r"|disclaimers|nearby|random|watch this page|read in another language|desktop|edit|β|mobile view"
                          r"|content is available under cc by-sa .*|text is available under the creative commons.*"
@@ -65,6 +77,25 @@ WIKI_NOTICE = re.compile(r"^(?:from wikipedia, the free encyclopedia|jump to (?:
                          r"|printable version|download as pdf|permanent link|page information|cite this page|what links here"
                          r"|related changes|special pages|upload file|recent changes|community portal|learn to edit|donate)$")
 JUNK_RX = {k: re.compile(r"^(?:" + v + r")[.:!?]*$") for k, v in JUNK.items()}
+DISCUSSION = re.compile(r"\]\(https?://(?:news\.ycombinator\.com/item\?|(?:www\.|old\.)?reddit\.com/r/\w+/comments/)")
+FORM = re.compile(r"^(?:name|e-?mail|mail|website|url|comment|your (?:name|e-?mail|comment)|message)"
+                  r"(?: ?\*| \((?:required|optional|will not be published)\))*:?$|^you may use these html tags and attributes.*")
+ZOO = re.compile(r"^\[https?://zootool\.com/zoo/?\]\(\S+\)$")
+OC_APPEAL = re.compile(r"^(?:support open culture|we.re hoping to rely on our loyal readers rather than erratic ads\..*)$")
+OC_RELATED = re.compile(r"^(?:\*\*)?related content:?(?:\*\*)?$", re.I)
+OC_LINK = re.compile(r"^(?:[*-]\s+)?\[[^\]]+\]\(https?://(?:www\.)?openculture\.com/[^)]*\)\s*$")
+MANY_LINKS = 10
+_keep = None
+
+
+def keep_as_is():
+    """Notes the owner listed in WORK/keep-as-is.txt (one name a line): never touched."""
+    global _keep
+    if _keep is None:
+        from .common import WORK
+        f = WORK / "keep-as-is.txt"
+        _keep = {l.strip() for l in f.read_text(encoding="utf-8").splitlines() if l.strip()} if f.exists() else set()
+    return _keep
 SOURCE = re.compile(r"^<?https?://\S+>?$")
 LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 
@@ -77,10 +108,13 @@ def norm(line):
 
 
 def is_family(note):
-    if "#fromEvernote" not in note.tags():
+    tags = note.tags()
+    if "#fromEvernote" not in tags or note.name in keep_as_is():
         return False
     lines = [l.strip() for l in note.body.split("\n") if l.strip()]
-    return len(lines) > 2 and bool(SOURCE.match(lines[-1]))
+    return len(lines) > 2 and (bool(SOURCE.match(lines[-1])) or "#starredItemsFromGoogleReader" in tags
+                               or len(re.findall(r"\]\(https?://", note.body)) >= MANY_LINKS
+                               or any(ZOO.match(l) for l in lines))
 
 
 def site_kind(line, site):
@@ -95,13 +129,15 @@ def site_kind(line, site):
             return "github notice"
     if site == "wikipedia" and WIKI_NOTICE.match(norm(line)):
         return "wikipedia menu"
+    if site == "openculture" and OC_APPEAL.match(norm(line)):
+        return "open culture appeal"
     return None
 
 
 def site_of(note):
     lines = [l.strip() for l in note.body.split("\n") if l.strip()]
-    m = lines and re.match(r"^<?https?://(?:www\.)?(github\.com|[a-z]{2,3}\.(?:m\.)?wikipedia\.org)/", lines[-1])
-    return m and ("github" if m.group(1) == "github.com" else "wikipedia")
+    m = lines and re.match(r"^<?https?://(?:www\.)?(github\.com|openculture\.com|[a-z]{2,3}\.(?:m\.)?wikipedia\.org)/", lines[-1])
+    return m and {"github.com": "github", "openculture.com": "openculture"}.get(m.group(1), "wikipedia")
 
 
 def kind(line, site=None):
@@ -109,6 +145,10 @@ def kind(line, site=None):
     if k:
         return k
     s = line.strip()
+    if ZOO.match(s):
+        return "zootool footer"
+    if DISCUSSION.search(s):
+        return None                                      # a link to where the page is discussed: it stays
     if PICTURE.search(line) or s.startswith("#") or (s.startswith("**") and s.endswith("**")) or s.rstrip("*_ ").endswith(":"):
         return None                                      # a picture, or a label for what follows: it stays
     n = norm(line)
@@ -121,10 +161,24 @@ def extract(note):
     lines = note.body.split("\n")
     out, changes, in_code, removed = [], [], False, False
     site = site_of(note)
+    forms = [i for i, l in enumerate(lines) if FORM.match(norm(l))]
+    form = {i for i in forms if sum(1 for j in forms if abs(j - i) <= 8) >= 3}
+    related = set()
+    if site == "openculture":
+        for i, l in enumerate(lines):
+            if OC_RELATED.match(l.strip()):
+                j, links = i + 1, []
+                while j < len(lines) and (not lines[j].strip() or OC_LINK.match(lines[j].strip())):
+                    if lines[j].strip():
+                        links.append(j)
+                    j += 1
+                if links:
+                    related |= {i, *links}
     for i, line in enumerate(lines):
         if line.lstrip().startswith("```"):
             in_code = not in_code
-        k = None if (in_code or i == 0) else kind(line, site)
+        k = None if (in_code or i == 0) else ("comment form" if i in form else "open culture related" if i in related
+                                               else kind(line, site))
         if k:
             changes.append(f"{k}: {line.strip()[:90]}")
             removed = True

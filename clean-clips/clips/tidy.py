@@ -10,6 +10,14 @@
   si and feature only from YouTube and Spotify links.
 * "Google Image Result for <picture address>" headings name the page the picture came from, and the
   picture links to the full-size original.
+* Website icons: a picture at most 32 px that is a site's icon (named favicon…, or an .ico file
+  saved under another name), alone on its line; and the picture of a link card when it is at most
+  32 px (the site's icon, not a picture of the page). Other small pictures stay: in manuals and
+  maths pages they are the icons or formulas the text talks about.
+* Google search links keep only the search (q, and tbm, tbs, start, imgrc when there), without the
+  browser's parameters (client=safari, rls, ie, oe, source, ved, biw, bih, sa, ei…).
+* A Tumblr dashboard link that wraps a post (/dashboard/iframe?src=…) becomes the post's address.
+* Runs of three or more blank lines become one.
 
 The rest of the note is left as it is; a line emptied by a dropped picture goes, with the blank line
 that would double up.
@@ -61,8 +69,43 @@ def is_family(note):
     return True
 
 
-def tracking(key, host):
-    return key.startswith("utm_") or key in TRACKING or (key in VIDEO_TRACKING and bool(VIDEO_HOSTS.search(host)))
+SEARCH_KEEP = {"q", "tbm", "tbs", "start", "imgrc"}
+ICON = 32             # px: a site's icon is at most this big
+CARD_PICTURE = re.compile(r"^\s*\[\s*!\[[^\]]*\]\(" + ADDRESS + r"\)\s*\]\([^)\s]+\)\s*$")
+
+
+def tracking(key, host, path=""):
+    return (key.startswith("utm_") or key in TRACKING or (key in VIDEO_TRACKING and bool(VIDEO_HOSTS.search(host)))
+            or (bool(GOOGLE.match(host)) and path == "/search" and key not in SEARCH_KEEP))
+
+
+def site_icon(rel):
+    """A site's icon: named favicon…, or an .ico file under another name."""
+    if "favicon" in os.path.basename(rel).lower():
+        return True
+    with open(VAULT / rel, "rb") as fh:
+        return fh.read(4) == b"\x00\x00\x01\x00"
+
+
+def blank_runs(lines, changes):
+    """Runs of three or more blank lines (outside code blocks) made one."""
+    out, in_code, run = [], False, []
+    for line in lines + [None]:
+        if line is not None and line.lstrip().startswith("```"):
+            in_code = not in_code
+        if line is not None and not line.strip() and not in_code:
+            run.append(line)
+            continue
+        if len(run) >= 3:
+            out.append("")
+            if "blank lines: a run of three or more made one" not in changes:
+                changes.append("blank lines: a run of three or more made one")
+        else:
+            out += run
+        run = []
+        if line is not None:
+            out.append(line)
+    return out
 
 
 def target_of(url):
@@ -82,6 +125,8 @@ def target_of(url):
         t = q.get("q")
     elif host in ("l.facebook.com", "lm.facebook.com") and p.path == "/l.php":
         t = q.get("u")
+    elif re.match(r"^(www\.)?tumblr\.com$", host) and p.path == "/dashboard/iframe":
+        t = q.get("src")
     return t if t and re.match(r"https?://", t) else None
 
 
@@ -94,12 +139,13 @@ def fix_url(url):
     base, _, rest = url.partition("?")
     query, hashmark, frag = rest.partition("#")
     try:
-        host = (urlsplit(url).hostname or "").lower()
+        sp = urlsplit(url)
+        host, path = (sp.hostname or "").lower(), sp.path
     except ValueError:
         return url
     sep = "&amp;" if "&amp;" in query else "&"
     parts = query.split(sep)
-    keep = [p for p in parts if not tracking(p.split("=", 1)[0], host)]
+    keep = [p for p in parts if not tracking(p.split("=", 1)[0], host, path)]
     if len(keep) == len(parts):
         return url
     return base + ("?" + sep.join(keep) if keep else "") + (hashmark + frag)
@@ -180,6 +226,11 @@ def extract(note):
                 why = f"site picture {os.path.basename(rel)} ({size[0]}×{size[1]}, in {shared[sha1(VAULT / rel)]} notes)"
             elif size and max(size) <= 48 and ICON_NAME.search(os.path.basename(rel)):
                 why = f"share icon {os.path.basename(rel)} ({size[0]}×{size[1]})"
+            elif size and max(size) <= ICON and site_icon(rel):
+                why = f"website icon {os.path.basename(rel)} ({size[0]}×{size[1]})"
+            elif (size and max(size) <= ICON and CARD_PICTURE.match(line)
+                  and next((l.strip() for l in lines[i + 1:] if l.strip()), "").startswith("**[")):
+                why = f"website icon on a card {os.path.basename(rel)} ({size[0]}×{size[1]})"
             if why:
                 dropped.append(rel)
                 changes.append(why)
@@ -204,6 +255,7 @@ def extract(note):
         out.append(line)
     if heading_note:
         changes.insert(0, heading_note)
+    out = blank_runs(out, changes)
     new_body = "\n".join(out)
     if new_body == note.body:
         return None, "nothing to tidy"

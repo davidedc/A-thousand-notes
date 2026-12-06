@@ -20,8 +20,16 @@ says "Saved from <that address>".
 A Google Reader item that is only a picture is often titled by the picture's file name, as the browser showed
 it ("123jpg", "tumblr_…_500gif (GIF Image 500300 pixels)") or by a word that says nothing ("Photo", "Tumblr").
 It gets a title and description the same way (the model also saw the old title and the page's address, which
-often name the maker or the project), and its card line takes the new title as its label. Its answer records
-the note's pictures ("pics"), so it applies only to the note it was written for.
+often name the maker or the project), and its card line takes the new title as its label.
+
+Later answers also cover pictures headed by a site's address ("janedoe-illustration.com", often the
+artist's own site), by "Note", by a number, or by the picture's own file name ("12.animation.gif"), and notes whose only text
+besides the pictures says no more than the heading (a file name, an address): the model saw that text too.
+The note's text stays, under the description. A site's address that only the heading held is kept as a
+"Saved from …" line.
+
+An answer that records the note's pictures ("pics") applies only while the note shows those pictures, so
+it can't reach another note that later took the same name.
 """
 import html
 import json
@@ -86,14 +94,21 @@ def pictures(note):
 def reader_picture(note):
     """A Google Reader item with a picture, titled by a file name or by a word that says nothing."""
     return (READER_TAG in note.footer and bool(PICTURE.search(note.body))
-            and bool(FILE_TITLE.search(note.heading) or note.heading.strip().lower() in GENERIC))
+            and bool(FILE_TITLE.search(note.heading) or note.heading.strip().lower() in GENERIC
+                     or re.fullmatch(r"\d{1,6}", note.heading.strip())))
+
+
+SITE_HEADING = re.compile(r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,6}", re.I)
+FILE_ENDS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".bmp", ".tif", ".tiff", ".svg", ".mov", ".mp4")
 
 
 def is_family(note):
     d = descriptions().get(note.name)
-    if d is None or ("pics" in d and d["pics"] != pictures(note)):
+    if d is None:
         return False
-    return (only_pictures(note) and says_nothing(note.heading)) or ("pics" in d and reader_picture(note))
+    if "pics" in d:                                      # chosen when it was described: its pictures must match
+        return d["pics"] == pictures(note)
+    return only_pictures(note) and says_nothing(note.heading)
 
 
 def extract(note):
@@ -115,6 +130,10 @@ def extract(note):
         rest = "\n".join(lines)
     sources = [u for u in dict.fromkeys(saved_from(p) for p in pics) if u] if note.heading == "Feedbin" else []
     tail = "".join(f"\n\nSaved from <{u}>" for u in sources)
+    site = note.heading.strip()
+    if (SITE_HEADING.fullmatch(site) and not site.lower().endswith(FILE_ENDS)
+            and site.lower().removeprefix("www.") not in (title + desc + rest).lower()):
+        tail += f"\n\nSaved from {site}"                 # the heading was the only place naming the site
     text = f"# {title}\n\n{LABEL} {desc}\n\n{rest.rstrip()}{tail}\n" + FOOTER_SEP + note.footer
     notes_ = [] if d.get("sure", True) else [f"the model was unsure: {desc}"]
     layout = ("Reader item, " if reader else "") + ("sure" if d.get("sure", True) else "unsure")

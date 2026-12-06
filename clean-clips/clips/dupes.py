@@ -111,7 +111,9 @@ def card_groups(notes):
 
 
 def exact_groups(notes):
-    """Notes with the same heading and the same text (blank lines aside): the same note saved twice."""
+    """Notes with the same heading and the same text (blank lines aside): the same note saved twice. A note
+    merged away that other notes link (an Apple Notes folder's index lists its notes) has those links
+    pointed at the note kept."""
     by = defaultdict(list)
     for name, note in notes.items():
         lines = [l.strip() for l in note.body.split("\n")[1:] if l.strip()]
@@ -164,10 +166,11 @@ def page_groups(notes):
     return out
 
 
-def merge(names, notes, linked, pages=False, cards=False):
-    """(base name, new text, added [(src, rel)], removed names, flags) for one group, or (None, reason)."""
+def merge(names, notes, linked, pages=False, cards=False, relink=False):
+    """(base name, new text, added [(src, rel)], removed names, flags) for one group, or (None, reason).
+    With relink, a note other notes link may be merged away: build points their links at the kept note."""
     for n in names:
-        if linked.get(n):
+        if linked.get(n) and not (relink and not (linked[n] & set(names))):
             return None, f"{n} is linked from {sorted(linked[n])[0]}"
     ns = [notes[n] for n in names]
     done = re.compile(r"^(?:DONE|done|Done)\b")
@@ -264,7 +267,8 @@ def build_plan(notes, log=print, grouping=groups):
                 linked[t].add(name)
     out, skipped = [], []
     for tid, g in sorted(grouping(notes).items()):
-        r, why = merge(g, notes, linked, pages=grouping in (page_groups, exact_groups), cards=grouping is card_groups)
+        r, why = merge(g, notes, linked, pages=grouping in (page_groups, exact_groups), cards=grouping is card_groups,
+                       relink=grouping is exact_groups)
         if r is None:
             skipped.append((g, why))
             continue

@@ -2,8 +2,9 @@
 
 A note belongs to this family when it came from Evernote, its body ends with the bare URL of a tweet
 (Evernote's source line), and it holds some of the page around the tweet: "Log in", the cookie
-banner, "Something went wrong", "# Conversation", the counts of retweets and likes. Notes written
-around a tweet link, without the page, are not part of it.
+banner, "Something went wrong" (also as a "# " line), "# Conversation", the counts of retweets and likes;
+or, under a heading that says nothing ("Untitled"), just the tweet as the page showed it (its author's
+name and handle, then its text). Notes written around a tweet link, without the page, are not part of it.
 
 The card is made from what X's embed service says about the tweet (`python3 -m clips fetch twitter`
 asks it, and keeps the answers in WORK/fetch/): the author, the date, the text with its links shown
@@ -102,7 +103,9 @@ def page_lines(note):
 def is_family(note):
     if "#fromEvernote" not in note.footer or not source(note):
         return False
-    return any(MARK.match(l.strip()) for l in page_lines(note))
+    lines = page_lines(note)
+    return (any(MARK.match(re.sub(r"^#{1,3}\s+", "", l.strip())) for l in lines)
+            or (GENERIC_HEADING.match(note.heading) is not None and bool(blocks(lines))))
 
 
 def blocks(lines):

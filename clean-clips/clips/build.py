@@ -2,17 +2,19 @@
 WORK/plan.json, and a review page per family to WORK/review-<family>.html. The vault is only read."""
 import json
 import os
+import re
 import shutil
 from collections import Counter
 
-from . import (consent, deadlinks, described, dupes, furniture, htmlfix, imdb, notetweet, reader, review, shortlinks,
+from . import (consent, deadlinks, described, dupes, firstline, furniture, htmlfix, imdb, notetweet, reader, review,
+               shortlinks, sitename,
                signatures, tco, tidy, twitter, urlheading, vimeo, youtube, ytheading)
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
 FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture,
             "consent": consent, "signatures": signatures, "reader": reader, "described": described,
             "urlheading": urlheading, "ytheading": ytheading, "htmlfix": htmlfix, "tco": tco, "shortlinks": shortlinks,
-            "deadlinks": deadlinks}
+            "deadlinks": deadlinks, "firstline": firstline, "sitename": sitename}
 # A build runs the families named, in the order named; a note one family changed is handed to the next as it
 # left it, so one note can be cleaned by several (its plan entry says "reader+deadlinks"). Dupes families
 # go first: a note they merge or set aside is not handed on.
@@ -56,6 +58,12 @@ def check(note, r, known=()):
 DUPES = ("dupes", "pagedupes", "carddupes", "exactdupes")
 
 
+def linkers_of(notes, name):
+    """The notes that link note `name` by its file name."""
+    rx = re.compile(r"\]\(" + re.escape(name) + r"\.md\)")
+    return [n for n, note in notes.items() if n != name and rx.search(note.text)]
+
+
 def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
     items = []
     prev = WORK / "preview"
@@ -77,6 +85,20 @@ def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
                                 "sha1_before": sha1(VAULT / f"{n}.md"), "sha1_after": None, "set_aside": files,
                                 "notes": [], "add": []}
             aside += files
+        for linker in sorted({l for n in removed for l in linkers_of(notes, n)} - set(group) - set(plan["notes"])):
+            text = notes[linker].text
+            for n in removed:
+                text = re.sub(r"\]\(" + re.escape(n) + r"\.md\)", f"]({base}.md)", text)
+            if text == notes[linker].text:
+                continue
+            out_l = prev / f"{linker}.md"
+            out_l.write_text(text, encoding="utf-8")
+            plan["notes"][linker] = {"family": fam, "layout": "links pointed at the note kept",
+                                     "sha1_before": sha1(VAULT / f"{linker}.md"), "sha1_after": sha1(out_l),
+                                     "set_aside": [], "notes": [f"links to {', '.join(removed)} → {base}"], "add": []}
+            items.append({"name": linker, "family": fam, "layout": "links pointed at the note kept",
+                          "before": notes[linker].text, "after": text, "dropped": [], "notes": [], "added": {}})
+            stats[f"{fam}: linking notes relinked"] += 1
         before = notes[base].text + "".join(f"\n\n---\n\n**Merged in, then set aside: {n}.md**\n\n{notes[n].text}"
                                             for n in removed)
         items.append({"name": base, "family": fam, "layout": f"{len(group)} notes", "before": before,
