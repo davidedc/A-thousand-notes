@@ -28,6 +28,12 @@ besides the pictures says no more than the heading (a file name, an address): th
 The note's text stays, under the description. A site's address that only the heading held is kept as a
 "Saved from …" line.
 
+Later still: pictures under "Untitled Note", "Screen clip", "Untitled Quick Note", "Mailed in note",
+"Snapshot", "Camera roll", an Apple Notes photo's date (with the text the phone read from it), a dwitter
+address ("Dweet <number>: …"), or the name of the blog they came from. And notes that are only pictures under a
+heading their owner wrote get a description with no title ("keep_title"): the heading stays, and the
+description under it lets a search find what is in the picture.
+
 An answer that records the note's pictures ("pics") applies only while the note shows those pictures, so
 it can't reach another note that later took the same name.
 """
@@ -113,12 +119,19 @@ def is_family(note):
 
 def extract(note):
     d = descriptions()[note.name]
-    title = re.sub(r"\s+", " ", d["title"]).strip().rstrip(".")
+    title = re.sub(r"\s+", " ", d.get("title", "")).strip().rstrip(".")
     desc = re.sub(r"\s+", " ", d["description"]).strip()
-    if not title or title.lower() == "untitled" or not re.search(r"[A-Za-z0-9]", title):
-        return None, "no usable title"
     rest = note.body.split("\n", 1)[1].lstrip("\n") if "\n" in note.body else ""
     pics = pictures(note)
+    if d.get("keep_title"):                                 # the owner's heading stays; the description goes under it
+        if not desc:
+            return None, "no description"
+        text = f"{note.body.split(chr(10), 1)[0]}\n\n{LABEL} {desc}\n\n{rest.rstrip()}\n" + FOOTER_SEP + note.footer
+        notes_ = [] if d.get("sure", True) else [f"the model was unsure: {desc}"]
+        return Result(note.name, "described", "description added, " + ("sure" if d.get("sure", True) else "unsure"),
+                      text, kept_pictures=pics, notes=notes_), None
+    if not title or title.lower() == "untitled" or not re.search(r"[A-Za-z0-9]", title):
+        return None, "no usable title"
     reader = READER_TAG in note.footer
     if reader:                                              # the card line takes the new title as its label
         lines = rest.split("\n")
@@ -149,13 +162,14 @@ def review_page(items, intro):
     for it in items:
         refs = PICTURE.findall(it["after"])
         thumb = WORK / "describe" / "thumbs" / f"{it['name']}.jpg"           # what the model saw, small
-        imgs = (f'<img src="{html.escape("file://" + quote(str(thumb)))}">' if thumb.is_file() else "".join(f'<img src="{html.escape(_src(r, VAULT))}">' for r in refs[:4]))
+        imgs = (f'<img loading="lazy" src="{html.escape("file://" + quote(str(thumb)))}">' if thumb.is_file()
+                else "".join(f'<img loading="lazy" src="{html.escape(_src(r, VAULT))}">' for r in refs[:4]))
         more = f"<i>{len(refs)} pictures</i>" if len(refs) > 4 else ""
         first, _, rest = it["after"].partition("\n\n")
         desc = rest.split("\n\n", 1)[0].replace(LABEL, "").strip()
         cls = " unsure" if it["notes"] else ""
         cards.append(f'<div class="c{cls}"><div class="p">{imgs}{more}</div><b>{html.escape(first[2:])}</b>'
-                     f'<p>{html.escape(desc)}</p><small>{html.escape(it["name"])}</small></div>')
+                     f'{"<i> (heading kept)</i>" if it["layout"].startswith("description added") else ""}<p>{html.escape(desc)}</p><small>{html.escape(it["name"])}</small></div>')
     n_unsure = sum(1 for it in items if it["notes"])
     return (f"<!DOCTYPE html><meta charset='utf-8'><title>Clean clips: pictures described</title><style>"
             f"body{{font:14px -apple-system,sans-serif;margin:20px}}.c{{display:inline-block;vertical-align:top;"

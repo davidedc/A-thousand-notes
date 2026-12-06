@@ -6,15 +6,16 @@ import re
 import shutil
 from collections import Counter
 
-from . import (consent, deadlinks, described, dupes, firstline, furniture, htmlfix, imdb, notetweet, reader, review,
-               shortlinks, sitename,
-               signatures, tco, tidy, twitter, urlheading, vimeo, youtube, ytheading)
+from . import (consent, deadlinks, described, dupes, firstline, furniture, googlesearch, headingtwice, htmlfix, imdb,
+               linkcard, notetweet, reader, review, shortlinks, signatures, sitename, tags, tco, tidy, twitter,
+               urlheading, vimeo, youtube, ytheading)
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
 FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture,
             "consent": consent, "signatures": signatures, "reader": reader, "described": described,
             "urlheading": urlheading, "ytheading": ytheading, "htmlfix": htmlfix, "tco": tco, "shortlinks": shortlinks,
-            "deadlinks": deadlinks, "firstline": firstline, "sitename": sitename}
+            "deadlinks": deadlinks, "firstline": firstline, "sitename": sitename, "headingtwice": headingtwice,
+            "linkcard": linkcard, "tags": tags, "googlesearch": googlesearch}
 # A build runs the families named, in the order named; a note one family changed is handed to the next as it
 # left it, so one note can be cleaned by several (its plan entry says "reader+deadlinks"). Dupes families
 # go first: a note they merge or set aside is not handed on.
@@ -33,7 +34,7 @@ def check(note, r, known=()):
         problems.append("footer changed")
     if not TAG_LINE.match(old_footer.rsplit("\n", 1)[-1]) and not new_footer.startswith(old_footer):
         problems.append("footer changed")
-    if not set(note.tags()) <= set(new_footer.split()):
+    if not {r.retagged.get(t, t) for t in note.tags()} <= set(new_footer.split()):
         problems.append("a tag was lost")
     for ref in PICTURE.findall(note.text):
         rel = picture_path(ref)
@@ -118,6 +119,35 @@ def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
     (WORK / f"review-{fam}.html").write_text(review.page(title, intro, items), encoding="utf-8")
 
 
+EMPTY_HEADING = re.compile(r"^(?:untitled(?: note| quick note)?(?: \d+)?|new note)$", re.I)
+
+
+def build_empty(notes, plan, linked_by, stats, log):
+    """empty: notes with nothing in them, under a heading that says nothing ("Untitled", "New Note"), are
+    set aside like a merged duplicate (moved out of the vault on apply, not deleted). One that another note
+    links is left."""
+    items = []
+    for name, note in notes.items():
+        if name in plan["notes"] or not EMPTY_HEADING.match(note.heading.strip()):
+            continue
+        if any(l.strip() for l in note.body_lines()):
+            continue
+        if linkers_of(notes, name):
+            stats["empty: left as it is (another note links it)"] += 1
+            continue
+        d = VAULT / "assets" / name
+        files = sorted(f"assets/{name}/{f}" for f in os.listdir(d)) if d.is_dir() else []
+        plan["notes"][name] = {"family": "empty", "layout": "set aside: nothing in it", "remove": True,
+                               "sha1_before": sha1(VAULT / f"{name}.md"), "sha1_after": None, "set_aside": files,
+                               "notes": [], "add": []}
+        items.append({"name": name, "family": "empty", "layout": "set aside: nothing in it", "before": note.text,
+                      "after": "(set aside)", "dropped": files, "notes": [], "added": {}})
+        stats["empty: notes set aside"] += 1
+    intro = (f"<p>{len(items)} notes with nothing in them under a heading that says nothing; each is set aside "
+             f"(moved out of the vault on apply, not deleted). Nothing in the vault has changed yet.</p>")
+    (WORK / "review-empty.html").write_text(review.page("Clean clips: empty notes", intro, items), encoding="utf-8")
+
+
 def build(families=None, log=print):
     families = families or list(FAMILIES)
     prev = WORK / "preview"
@@ -136,6 +166,10 @@ def build(families=None, log=print):
             if rel and rel.startswith("assets/"):
                 linked_by.setdefault(rel, set()).add(name)
     for fam in families:
+        if fam == "empty":
+            build_empty(notes, plan, linked_by, stats, log)
+            merged |= set(plan["notes"])
+            continue
         if fam in DUPES:
             build_dupes(notes, plan, linked_by, stats, log, fam)
             merged |= set(plan["notes"])

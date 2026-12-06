@@ -168,3 +168,4 @@ class Result:
     notes: list = field(default_factory=list)              # things to look at in the review
     added: list = field(default_factory=list)              # (file in WORK, vault-relative path) to copy in
     rename: bool = False                                    # the heading now says what the note is: rename it after
+    retagged: dict = field(default_factory=dict)            # old tag -> the tag it became (tags)

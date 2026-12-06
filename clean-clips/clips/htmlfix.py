@@ -15,6 +15,8 @@
   "Â©" for "©") is read back the right way, outside code. Only a run that turns into one ordinary character
   (a letter with an accent, a quotation mark, a dash, ©, °, «…) changes; a note whose odd characters are
   meant (code golf in Unicode) keeps them.
+- Invisible characters a page left in the text (zero-width space, byte-order mark, word joiner) go, outside
+  code; the zero-width joiners that hold emoji and some scripts together stay.
 """
 import base64
 import html
@@ -51,10 +53,13 @@ def fix_mojibake(line):
     return MOJIBAKE.sub(one, line)
 
 
+ZERO_WIDTH = re.compile("[\u200b\ufeff\u2060\u180e]")   # invisible; the joiners U+200C/U+200D stay (emoji, scripts)
+
+
 def is_family(note):
     body = re.sub(r"```.*?```", "", note.body, flags=re.S)
     return ("data:image" in note.body or bool(ENTITY.search(PROTECT.sub("", body)))
-            or any(mended(m.group(0)) for m in MOJIBAKE.finditer(body)))
+            or any(mended(m.group(0)) for m in MOJIBAKE.finditer(body)) or bool(ZERO_WIDTH.search(body)))
 
 
 def unescape(m):
@@ -143,10 +148,20 @@ def extract(note):
                 lines[i] = new
     if n > 3:
         notes_.append(f"… characters read back in {n} lines in all")
+    in_code, n = False, 0
+    for i, l in enumerate(lines):
+        if l.lstrip().startswith("```"):
+            in_code = not in_code
+        if not in_code and ZERO_WIDTH.search(l):
+            n += len(ZERO_WIDTH.findall(l))
+            lines[i] = ZERO_WIDTH.sub("", l)
+    if n:
+        notes_.append(f"invisible characters removed: {n}")
     body = "\n".join(lines)
     if body == note.body:
         return None, "nothing to fix"
     text = body + FOOTER_SEP + note.footer if FOOTER_SEP in note.text else body
-    layout = "pictures written out" if added else "entities" if any(x.startswith(("entities", "… entities")) for x in notes_) else "characters"
+    layout = ("pictures written out" if added else "entities" if any(x.startswith(("entities", "… entities")) for x in notes_)
+              else "characters" if any(x.startswith(("characters", "… characters")) for x in notes_) else "invisible characters")
     return Result(note.name, "htmlfix", layout, text, notes=notes_,
                   added=added, rename=body.split("\n", 1)[0] != note.body.split("\n", 1)[0]), None

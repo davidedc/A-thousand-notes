@@ -1,5 +1,5 @@
 """firstline: notes with text under a heading that says nothing ("Untitled", "Note", "New note", "Screenshot",
-"Photo", "IMG_0249", a number) take their heading from their own first line of text, as Apple Notes titles a
+"Photo", "IMG_0249", a number, "Mailed in note", "Untitled Quick Note", "Screen clip", an Apple Notes date) take their heading from their own first line of text, as Apple Notes titles a
 note: its first words, without the Markdown around them (a link shows as its text, a bare address as the
 words in it and its site), cut at a word within 80 characters. A line that says no more than the heading
 (another file name, a picture's address, a mail signature, an e-mail address) is passed over for the next;
@@ -16,7 +16,9 @@ from urllib.parse import unquote, urlsplit
 from .common import FOOTER_SEP, PICTURE, Result, domain
 from .tidy import words
 
-SAYS_NOTHING = re.compile(r"^(?:untitled(?: note| document)?(?: \d+)?|note|new note|notes|screenshot(?: \d+)?|screen ?shot[\d\s.at-]*"
+SAYS_NOTHING = re.compile(r"^(?:untitled(?: note| document| quick note| snapshot note)?(?: \d+)?|note|new note|notes"
+                          r"|screenshot(?: \d+)?|screen ?shot[\d\s.at-]*|screen\s+clip|mailed in note|snapshot|camera roll"
+                          r"|(?:photo|note) \d{4}-\d\d-\d\d \d\d:\d\d"
                           r"|photo(?: \d+)?|image|picture|img[_ -]?\d+(?:\.\w+)?(?: \(\d+×\d+\))?|dsc[_ -]?\d+|\d{1,12}|document"
                           r"|home|index)$", re.I)
 LINK = re.compile(r"!?\[((?:[^\]\\]|\\.)*)\]\([^)]*\)")
@@ -45,7 +47,7 @@ def cut(s):
     return s[:s.rfind(" ")].rstrip(" ,;:-–—") if " " in s else s[:MAX]
 
 
-SKIP = re.compile(r"^sent from (?:my )?\w+|^sent with |\S+@\S+\.\w{2,}", re.I)   # signatures, e-mail addresses
+SKIP = re.compile(r"^sent from (?:my )?\w+|^sent with |\S+@\S+\.\w{2,}|^text in the picture", re.I)   # signatures, e-mail
 IMAGE = re.compile(r"\.(?:jpe?g|png|gif|webp|bmp|heic)(?:[?#]|$)|googleusercontent\.com|ggpht\.com|cloudfront\.net"
                    r"|media\.tumblr\.com|img\.\w+\.\w+|i\.imgur\.com|pbs\.twimg\.com", re.I)
 
