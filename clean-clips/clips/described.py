@@ -16,6 +16,12 @@ sure}. Where it was unsure ("sure": false), the note still gets them, and the re
 
 A picture shared from Feedbin is named after the address it came from, written in hex: under it the note
 says "Saved from <that address>".
+
+A Google Reader item that is only a picture is often titled by the picture's file name, as the browser showed
+it ("123jpg", "tumblr_…_500gif (GIF Image 500300 pixels)") or by a word that says nothing ("Photo", "Tumblr").
+It gets a title and description the same way (the model also saw the old title and the page's address, which
+often name the maker or the project), and its card line takes the new title as its label. Its answer records
+the note's pictures ("pics"), so it applies only to the note it was written for.
 """
 import html
 import json
@@ -65,8 +71,29 @@ def saved_from(rel):
     return u if re.match(r"https?://\S+$", u) else None
 
 
+READER_TAG = "#starredItemsFromGoogleReader"
+_EXT = r"(?:jpe?g|png|gif|JPE?G|PNG|GIF)"
+FILE_TITLE = re.compile(rf"[A-Za-z0-9_)]{_EXT}\b|\((?:JPEG|GIF|PNG)[ -]\w+|\bImage (?:JPEG|PNG|GIF)\b|\(\d{{5,}}\)$"
+                        r"|\d{5,}\s*(?:pixels|pikseli|punkter|pxeis|Pixel)$|^Shot_\d+$")
+GENERIC = {"tumblr", "photo", "untitled", "image", "picture", "photos", "img"}
+CARD_LINE = re.compile(r"^\*\*\[(?:[^\]\\]|\\.)*\]\((\S+)\)\*\*(.*)$")
+
+
+def pictures(note):
+    return [picture_path(r) for r in PICTURE.findall(note.text) if picture_path(r)]
+
+
+def reader_picture(note):
+    """A Google Reader item with a picture, titled by a file name or by a word that says nothing."""
+    return (READER_TAG in note.footer and bool(PICTURE.search(note.body))
+            and bool(FILE_TITLE.search(note.heading) or note.heading.strip().lower() in GENERIC))
+
+
 def is_family(note):
-    return note.name in descriptions() and only_pictures(note) and says_nothing(note.heading)
+    d = descriptions().get(note.name)
+    if d is None or ("pics" in d and d["pics"] != pictures(note)):
+        return False
+    return (only_pictures(note) and says_nothing(note.heading)) or ("pics" in d and reader_picture(note))
 
 
 def extract(note):
@@ -76,12 +103,22 @@ def extract(note):
     if not title or title.lower() == "untitled" or not re.search(r"[A-Za-z0-9]", title):
         return None, "no usable title"
     rest = note.body.split("\n", 1)[1].lstrip("\n") if "\n" in note.body else ""
-    pics = [picture_path(r) for r in PICTURE.findall(note.text) if picture_path(r)]
+    pics = pictures(note)
+    reader = READER_TAG in note.footer
+    if reader:                                              # the card line takes the new title as its label
+        lines = rest.split("\n")
+        first = next(k for k, l in enumerate(lines) if l.strip())
+        m = CARD_LINE.match(lines[first].strip())
+        if m:
+            label = title.replace("[", "\\[").replace("]", "\\]")
+            lines[first] = f"**[{label}]({m.group(1)})**{m.group(2)}"
+        rest = "\n".join(lines)
     sources = [u for u in dict.fromkeys(saved_from(p) for p in pics) if u] if note.heading == "Feedbin" else []
     tail = "".join(f"\n\nSaved from <{u}>" for u in sources)
     text = f"# {title}\n\n{LABEL} {desc}\n\n{rest.rstrip()}{tail}\n" + FOOTER_SEP + note.footer
     notes_ = [] if d.get("sure", True) else [f"the model was unsure: {desc}"]
-    return Result(note.name, "described", "sure" if d.get("sure", True) else "unsure", text, kept_pictures=pics,
+    layout = ("Reader item, " if reader else "") + ("sure" if d.get("sure", True) else "unsure")
+    return Result(note.name, "described", layout, text, kept_pictures=pics,
                   notes=notes_, rename=True), None
 
 
