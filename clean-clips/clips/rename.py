@@ -1,13 +1,16 @@
-"""Rename notes whose name says nothing after their heading: Untitled-N, note-tweet-N and Shared-content-N
-notes that are now tweet cards, Google-Image-Result-for-… notes now headed after their page, and
-youtube-com-watch… notes headed with the video's title.
+"""Rename notes whose name says nothing after their heading: Untitled-N notes with a heading now (tweet
+cards, described pictures), note-tweet-N and Shared-content-N notes that are now tweet cards,
+Google-Image-Result-for-… notes now headed after their page, youtube-com-watch… notes headed with the
+video's title, and Before-you-continue-to-… notes headed with their link's title.
 
 The new name is made from the heading the way notes-to-vault named the vault's notes (its build.slug:
 the heading's ASCII words joined by "-", cut at a word boundary within 80 characters), with the
 author's @handle in place of a name that has no ASCII letters, and -2, -3… when the name is taken by
 a note or a folder in assets/. The note's folder assets/<old>/ becomes assets/<new>/ and the note's links to it
-are rewritten; the note keeps its created and modified dates. A note that another note links is left
-as it is.
+are rewritten; the note keeps its created and modified dates. Links to it from other notes (the Apple
+Notes folder lists, "Split from" lines) point at the new name, and a link whose text was the old empty
+title ("Untitled", "Before you continue to YouTube") shows the new heading; those notes keep their
+dates too. A note whose picture folder another note links is left as it is.
 
     python3 -m clips rename build          # WORK/rename-plan.json and WORK/review-rename.html
     python3 -m clips rename apply [--yes]  # FSNotes must be quit
@@ -24,10 +27,13 @@ from .common import VAULT, WORK, move_fsnotes_cache, picture_ref, sha1
 
 # names that say nothing, and when the note's heading is worth a name instead
 RULES = [
-    (re.compile(r"^(?:Untitled|note-tweet|Shared-content)-\d+$"), lambda h: " on Twitter" in h),
+    (re.compile(r"^Untitled(?:-\d+)?$"), lambda h: h != "Untitled"),
+    (re.compile(r"^(?:note-tweet|Shared-content)-\d+$"), lambda h: " on Twitter" in h),
+    (re.compile(r"^Before-you-continue-to-"), lambda h: not h.startswith("Before you continue to")),
     (re.compile(r"^Google-Image-Result-for-"), lambda h: not h.startswith("Google Image Result")),
     (re.compile(r"^youtube-com-watch"), lambda h: not re.match(r"(?:https?://|www\.|youtube\.com)", h)),
 ]
+NOTE_LINK = re.compile(r"\[((?:\\.|[^\]\\])*)\]\(([^()\s]+)\.md\)")
 HANDLE = re.compile(r"^\*\*\[.*?\]\(.*?\)\*\* · \S+ · @(\w+)", re.M)
 PLAN = WORK / "rename-plan.json"
 
@@ -60,6 +66,20 @@ def rewrite(text, old, new):
     return text
 
 
+def relink(text, moves):
+    """`text` with its links to renamed notes pointed at their new names; a link whose text was the note's
+    old, empty title gets its new heading."""
+    def sub(m):
+        label, target = m.group(1), m.group(2)
+        if target not in moves:
+            return m.group(0)
+        new, heading = moves[target]
+        if slug(label.replace("\\[", "[").replace("\\]", "]")) == re.sub(r"-\d+$", "", target):
+            label = heading.replace("[", "\\[").replace("]", "\\]")
+        return f"[{label}]({new}.md)"
+    return NOTE_LINK.sub(sub, text)
+
+
 def build(log=print):
     names = sorted(f[:-3] for f in os.listdir(VAULT) if f.endswith(".md"))
     taken = {n.lower() for n in names} | {d.lower() for d in os.listdir(VAULT / "assets")}
@@ -70,9 +90,9 @@ def build(log=print):
         heading = first[2:].strip() if first.startswith("# ") else ""
         if not heading or not any(rx.match(old) and ok(heading) for rx, ok in RULES):
             continue
-        linkers = [n for n in names if n != old and (f"{old}.md" in texts[n] or f"assets/{old}/" in texts[n])]
-        if linkers:
-            skipped.append((old, f"linked from {linkers[0]}"))
+        sharers = [n for n in names if n != old and f"assets/{old}/" in texts[n]]
+        if sharers:
+            skipped.append((old, f"its picture folder is linked from {sharers[0]}"))
             continue
         base = name_for(heading, texts[old])
         if not base:
@@ -82,10 +102,20 @@ def build(log=print):
         while new.lower() in taken:
             new, k = f"{base}-{k}", k + 1
         taken.add(new.lower())
-        after = rewrite(texts[old], old, new)
         todo.append({"old": old, "new": new, "heading": heading, "sha1_before": sha1(VAULT / f"{old}.md"),
-                     "text_after": after, "has_folder": (VAULT / "assets" / old).is_dir()})
-    PLAN.write_text(json.dumps({"vault": str(VAULT), "renames": todo}, indent=1, ensure_ascii=False) + "\n",
+                     "has_folder": (VAULT / "assets" / old).is_dir()})
+    moves = {r["old"]: (r["new"], r["heading"]) for r in todo}
+    for r in todo:
+        r["text_after"] = rewrite(relink(texts[r["old"]], moves), r["old"], r["new"])
+    linkers = []
+    renamed = set(moves)
+    for n in names:
+        if n in renamed or ".md)" not in texts[n]:
+            continue
+        after = relink(texts[n], moves)
+        if after != texts[n]:
+            linkers.append({"name": n, "sha1_before": sha1(VAULT / f"{n}.md"), "text_after": after})
+    PLAN.write_text(json.dumps({"vault": str(VAULT), "renames": todo, "linkers": linkers}, indent=1, ensure_ascii=False) + "\n",
                     encoding="utf-8")
     rows = "".join(f"<tr><td>{html.escape(r['old'])}</td><td>{html.escape(r['heading'])}</td>"
                    f"<td><b>{html.escape(r['new'])}</b></td></tr>" for r in todo)
@@ -95,10 +125,12 @@ def build(log=print):
         f"<style>body{{font:14px -apple-system,sans-serif;margin:20px}}td{{padding:3px 8px;border-bottom:1px solid #ddd;"
         f"vertical-align:top}}th{{text-align:left}}</style><h2>Clean clips: renames</h2>"
         f"<p>{len(todo)} notes get a name from their heading; each note's picture folder is renamed with it. "
+        f"{len(linkers)} other notes link them; their links are pointed at the new names. "
         f"Nothing in the vault has changed yet.</p>"
         + (f"<p>Left as they are:</p><ul>{skip}</ul>" if skip else "")
         + f"<table><tr><th>Now</th><th>Heading</th><th>New name</th></tr>{rows}</table>", encoding="utf-8")
-    log(f"{len(todo)} renames planned, {len(skipped)} notes left as they are; review: {WORK / 'review-rename.html'}")
+    log(f"{len(todo)} renames planned, {len(linkers)} linking notes relinked, {len(skipped)} notes left as they are; "
+        f"review: {WORK / 'review-rename.html'}")
     return todo, skipped
 
 
@@ -113,8 +145,12 @@ def _set_times(p, created, modified):
 
 
 def apply(yes=False):
-    plan = json.loads(PLAN.read_text(encoding="utf-8"))["renames"]
+    whole = json.loads(PLAN.read_text(encoding="utf-8"))
+    plan, linkers = whole["renames"], whole.get("linkers", [])
     problems = []
+    for l in linkers:
+        if not (VAULT / f"{l['name']}.md").is_file() or sha1(VAULT / f"{l['name']}.md") != l["sha1_before"]:
+            problems.append(f"changed since the build: {l['name']}.md")
     for r in plan:
         if not (VAULT / f"{r['old']}.md").is_file() or sha1(VAULT / f"{r['old']}.md") != r["sha1_before"]:
             problems.append(f"changed since the build: {r['old']}.md")
@@ -124,16 +160,25 @@ def apply(yes=False):
             problems.append(f"folder changed since the build: assets/{r['old']}")
     if problems:
         raise SystemExit("not renaming; build again:\n  " + "\n  ".join(problems[:40]))
-    print(f"would rename {len(plan)} notes and their folders")
+    print(f"would rename {len(plan)} notes and their folders, and relink {len(linkers)} notes that link them")
     if not yes:
         print("check only: add --yes to rename")
         return
     n = len(list(WORK.glob("renamed-*.json"))) + 1
     backup = WORK / f"rename-backup-{n}"
     backup.mkdir()
-    done = []
+    done, relinked = [], []
     out = WORK / f"renamed-{n}.json"
     try:
+        for l in linkers:
+            p = VAULT / f"{l['name']}.md"
+            created, modified = _times(p)
+            (backup / "linkers").mkdir(exist_ok=True)
+            shutil.copy2(p, backup / "linkers" / p.name)
+            p.write_text(l["text_after"], encoding="utf-8")
+            _set_times(p, created, modified)
+            relinked.append({"name": l["name"], "times": [created, modified],
+                             "backup": str(backup / "linkers" / p.name), "sha1_after": sha1(p)})
         for r in plan:
             old, new = VAULT / f"{r['old']}.md", VAULT / f"{r['new']}.md"
             created, modified = _times(old)
@@ -146,7 +191,7 @@ def apply(yes=False):
             done.append({"old": r["old"], "new": r["new"], "has_folder": r["has_folder"], "times": [created, modified],
                          "backup": str(backup / old.name), "sha1_after": sha1(new)})
     finally:
-        out.write_text(json.dumps(done, indent=1) + "\n")
+        out.write_text(json.dumps({"renames": done, "linkers": relinked}, indent=1) + "\n")
     moved = move_fsnotes_cache(WORK / f"fsnotes-cache-rename-{n}")
     print(f"renamed: {out}. FSNotes' cache of the vault moved away ({len(moved)}). Open FSNotes again.")
 
@@ -155,10 +200,14 @@ def undo(yes=False):
     ms = sorted(WORK.glob("renamed-*.json"), key=lambda p: int(p.stem.split("-")[1]))
     if not ms:
         raise SystemExit("nothing to undo")
-    done = json.loads(ms[-1].read_text())
+    m = json.loads(ms[-1].read_text())
+    done, relinked = (m, []) if isinstance(m, list) else (m["renames"], m["linkers"])
     edited = [r for r in done if not (VAULT / f"{r['new']}.md").is_file()
               or sha1(VAULT / f"{r['new']}.md") != r["sha1_after"]]
-    print(f"would put back {len(done) - len(edited)} names; edited or moved since, left alone: {len(edited)}")
+    edited_l = [l for l in relinked if not (VAULT / f"{l['name']}.md").is_file()
+                or sha1(VAULT / f"{l['name']}.md") != l["sha1_after"]]
+    print(f"would put back {len(done) - len(edited)} names and {len(relinked) - len(edited_l)} notes' links; "
+          f"edited or moved since, left alone: {len(edited) + len(edited_l)}")
     if not yes:
         print("check only: add --yes to undo")
         return
@@ -171,6 +220,12 @@ def undo(yes=False):
             os.rename(VAULT / "assets" / r["new"], VAULT / "assets" / r["old"])
         shutil.copyfile(r["backup"], old)
         _set_times(old, *r["times"])
+    for l in relinked:
+        if l in edited_l:
+            continue
+        p = VAULT / f"{l['name']}.md"
+        shutil.copyfile(l["backup"], p)
+        _set_times(p, *l["times"])
     ms[-1].rename(ms[-1].with_suffix(".undone"))
     moved = move_fsnotes_cache(WORK / f"fsnotes-cache-rename-undo-{ms[-1].stem.split('-')[1]}")
     print(f"undone; FSNotes' cache of the vault moved away ({len(moved)}). Open FSNotes again.")

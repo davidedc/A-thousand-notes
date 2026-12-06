@@ -6,6 +6,7 @@ Only the video's address is sent (YouTube's oEmbed service, then i.ytimg.com for
 generic user agent and no cookies. A video already fetched is not asked for again; --retry asks again
 for those that failed for a reason other than "not found"."""
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -175,4 +176,124 @@ def fetch_vimeo(retry=False, log=print):
         path.write_text(json.dumps(done, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
         log(f"  {i}/{len(todo)} {vid}: {rec['status']}{' + picture' if rec.get('thumb') else ''}")
         time.sleep(0.5)
+    return done
+
+
+def fetch_consent(retry=False, log=print):
+    """For the cards titled "Before you continue to …" (consent.py): the name of a YouTube channel or playlist,
+    from its feed (channel/playlist ID) or its page (a /c/ or @ name, with a "reject all" consent cookie),
+    and where a Google Maps short link leads (its code; the redirect is read, not followed). Answers go to
+    WORK/fetch/consent.json, keyed by the card's link."""
+    import html
+    import re
+    from urllib.parse import parse_qs, urlsplit
+    from . import consent
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+
+    want = []
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix == ".md":
+            note = Note.read(f.stem)
+            if consent.is_family(note):
+                u = consent.wants(consent.card_of(note)[1])
+                if u:
+                    want.append(u)
+    path = consent.FETCHED_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    done = json.loads(path.read_text()) if path.exists() else {}
+    todo = [u for u in dict.fromkeys(want) if u not in done or (retry and done[u].get("status") not in (200, 301, 302, 404))]
+    log(f"{len(set(want))} links to look up; {len(todo)} not yet")
+    for i, url in enumerate(todo, 1):
+        rec = {"checked": TODAY}
+        try:
+            if consent.SHORT.match(url):
+                short = url.split("?")[0]
+                try:
+                    urllib.request.build_opener(NoRedirect).open(urllib.request.Request(short, headers=UA), timeout=20)
+                    rec["status"] = 200
+                except urllib.error.HTTPError as e:
+                    rec["status"] = e.code
+                    if e.code in (301, 302, 303, 307, 308):
+                        rec["url"] = e.headers.get("Location")
+            else:
+                m = consent.YT_NAMED.match(url)
+                pl = parse_qs(urlsplit(url).query).get("list")
+                if m.group(4) or pl:
+                    feed = (f"channel_id={m.group(4)}" if m.group(4) else f"playlist_id={pl[0]}")
+                    status, body = _get(f"https://www.youtube.com/feeds/videos.xml?{feed}")
+                    t = re.search(r"<title>(.*?)</title>", body.decode("utf-8", "replace"), re.S)
+                else:
+                    req = urllib.request.Request(url.split("?")[0], headers={**UA, "Cookie": "SOCS=CAI", "Accept-Language": "en"})
+                    with urllib.request.urlopen(req, timeout=20) as r:
+                        status, body = r.status, r.read()
+                    t = re.search(r'<meta property="og:title" content="([^"]*)"', body.decode("utf-8", "replace"))
+                rec.update(status=status, title=t and html.unescape(t.group(1)).strip())
+        except urllib.error.HTTPError as e:
+            rec["status"] = e.code
+        except Exception as e:
+            rec["status"] = f"error: {type(e).__name__}"
+        done[url] = rec
+        path.write_text(json.dumps(done, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+        log(f"  {i}/{len(todo)} {rec['status']} {rec.get('title') or rec.get('url') or ''}"[:160])
+        time.sleep(0.5)
+    return done
+
+
+def fetch_tco(retry=False, log=print):
+    """Where each t.co link in a note's body leads (tco.py): t.co is sent the code alone and its redirect is
+    read, not followed; a redirect to another shortener is asked of that one the same way, up to four steps.
+    Answers go to WORK/fetch/tco.json, keyed by the t.co code: the first address that is not a shortener."""
+    from urllib.parse import urlsplit
+    from . import tco
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    opener = urllib.request.build_opener(NoRedirect)
+
+    def where(url):
+        try:
+            opener.open(urllib.request.Request(url, headers={"User-Agent": "clean-clips"}), timeout=20)
+            return 200, None
+        except urllib.error.HTTPError as e:
+            loc = e.headers.get("Location") if e.code in (301, 302, 303, 307, 308) else None
+            return e.code, loc
+
+    want = []
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix == ".md":
+            note = Note.read(f.stem)
+            if "t.co/" in note.body:
+                want += tco.codes(note)
+    path = tco.FETCHED_FILE
+    done = json.loads(path.read_text()) if path.exists() else {}
+    todo = [c for c in dict.fromkeys(want) if c not in done or (retry and not done[c].get("url"))]
+    log(f"{len(set(want))} t.co codes; {len(todo)} not asked yet")
+    for i, code in enumerate(todo, 1):
+        rec = {"checked": TODAY, "chain": []}
+        url = f"https://t.co/{code}"
+        try:
+            for _ in range(4):
+                status, loc = where(url)
+                rec["chain"].append([url, status])
+                if not loc:
+                    break
+                url = loc if "://" in loc else f"https://{urlsplit(url).hostname}{loc}"
+                host = re.sub(r"^www\.", "", (urlsplit(url).hostname or "").lower())
+                if host not in tco.SHORTENERS or (host == "goo.gl" and urlsplit(url).path.startswith("/maps")):
+                    rec["url"] = url
+                    break
+                time.sleep(0.3)
+        except Exception as e:
+            rec["chain"].append([url, f"error: {type(e).__name__}"])
+        rec["status"] = rec["chain"][-1][1]
+        done[code] = rec
+        if i % 20 == 0 or i == len(todo):
+            path.write_text(json.dumps(done, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+        log(f"  {i}/{len(todo)} {code}: {rec.get('url') or rec['status']}"[:150])
+        time.sleep(0.35)
+    path.write_text(json.dumps(done, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
     return done

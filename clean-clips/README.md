@@ -35,7 +35,13 @@ The footer and the tags stay as they were, with a tag for the site added. What t
 
 * `pagedupes`, `carddupes`: the same page clipped twice (same text and pictures), or saved twice as a single card, merged like `dupes` (tags united; pictures carried; for pages, differing lines listed, not carried).
 
-The last step, `rename`, gives the `Untitled-N` and `note-tweet-N` notes that are now tweet cards a name made from their heading, the way notes-to-vault named the vault's notes (the heading's ASCII words joined by `-`, cut at a word boundary within 80 characters, the author's @handle when the name has none, `-2`, `-3`… when a name is taken). Each note's folder is renamed with it and its picture links rewritten; its dates stay.
+* `consent`: link cards titled after the page Google and YouTube show before their cookie choice ("Before you continue to YouTube", "… to Google Search", "… to Google Maps"). The card, and the heading when it is that title too, take the link's own title: a video's from its card, a search's from its words ("<words> - Google Search"), a Maps link's place or route from its address, a channel's or playlist's name from YouTube (`fetch consent`). A Maps short link is looked up and the card links the full address. A heading the owner wrote stays.
+
+* `described`: notes that are only a picture (or a few) under "# Untitled". A model (Claude Sonnet, run as subagents from a Claude Code session, outside this tool) looked at each note's pictures, scaled to 800 px, and wrote a title and a short description into `describe/descriptions.json`. The title becomes the heading; the description goes under it, marked `*Described by Claude:*`. Its instructions: names only when written in the picture, never from a face; no account or ID numbers.
+
+* `tco`: links through Twitter's shortener (`https://t.co/…`) in a note's body pointed at the page they lead to (`fetch tco`: t.co is sent the code alone and its redirect is read, not followed; another shortener it leads to is asked the same way). Labels stay, as do headings, `pic.twitter.com` links and the labels of links to other notes.
+
+The last step, `rename`, gives notes whose name says nothing (`Untitled-N` notes that now have a heading, `note-tweet-N` tweet cards, `Google-Image-Result-for-…`, `youtube-com-watch…`, `Before-you-continue-to-…`) a name made from their heading, the way notes-to-vault named the vault's notes (the heading's ASCII words joined by `-`, cut at a word boundary within 80 characters, the author's @handle when the name has none, `-2`, `-3`… when a name is taken). Each note's folder is renamed with it and its picture links rewritten; its dates stay. Links to it from other notes (folder lists, "Split from" lines) are pointed at the new name, and a link whose text was the old empty title shows the new heading; those notes keep their dates too.
 
 ## Use
 
@@ -43,7 +49,7 @@ Run it from this folder. FSNotes must be quit for `apply` and `undo`.
 
 ```
 python3 -m clips build [family…]    # dry run: preview, plan and a review page; the vault is only read
-python3 -m clips fetch [youtube|twitter|vimeo]   # ask YouTube for missing titles and pictures; ask X for the tweets
+python3 -m clips fetch [youtube|twitter|vimeo|consent|tco]   # ask YouTube for missing titles and pictures; ask X for the tweets…
 python3 -m clips build [family…]    # again, to use what was fetched
 python3 -m clips apply [--yes]      # only checks without --yes
 python3 -m clips undo [--yes]       # puts back the notes and files of the last apply
@@ -55,7 +61,7 @@ Everything goes to `~/Desktop/notes/clean-clips-work/`:
 
 * `preview/`: the notes as they would become; `plan.json`: every change.
 * `review-<family>.html`: each note before and after, side by side, with the files it would set aside and the things to look at.
-* `fetch/`: what `fetch` got: the answers in a JSON file and the pictures. The build reads them from there, so a build never goes online. `fetch` sends only each video's address, to YouTube's oEmbed service and to `i.ytimg.com`, and each tweet's number, to X's embed service (`cdn.syndication.twimg.com`) and to `pbs.twimg.com` for its pictures.
+* `fetch/`: what `fetch` got: the answers in a JSON file and the pictures. The build reads them from there, so a build never goes online. `fetch` sends only each video's address, to YouTube's oEmbed service and to `i.ytimg.com`, and each tweet's number, to X's embed service (`cdn.syndication.twimg.com`) and to `pbs.twimg.com` for its pictures; each Vimeo video's number to Vimeo's oEmbed service; a YouTube channel's or playlist's ID or name to YouTube; and a short link's code to its own shortener (t.co, bit.ly…, maps.app.goo.gl), with the redirect read, not followed.
 * `backup-N/`, `set-aside-N/`, `applied-N.json`: written by `apply`. The notes it changes are backed up, and the files a note no longer links are moved to `set-aside-N/` (same paths as in the vault), never deleted.
 
 `build` checks every note before it plans a change, and leaves the note alone if a check fails: the footer and the tags are kept; every picture is either kept or set aside; every line of the owner's text is still there; nothing links a missing file.

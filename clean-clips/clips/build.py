@@ -5,10 +5,11 @@ import os
 import shutil
 from collections import Counter
 
-from . import dupes, furniture, imdb, notetweet, review, tidy, twitter, vimeo, youtube
+from . import consent, described, dupes, furniture, imdb, notetweet, review, tco, tidy, twitter, vimeo, youtube
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
-FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture}
+FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture,
+            "consent": consent, "described": described, "tco": tco}
 
 
 def check(note, r):
