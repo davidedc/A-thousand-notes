@@ -5,14 +5,20 @@ import os
 import shutil
 from collections import Counter
 
-from . import consent, described, dupes, furniture, imdb, notetweet, review, tco, tidy, twitter, vimeo, youtube
+from . import (consent, deadlinks, described, dupes, furniture, htmlfix, imdb, notetweet, reader, review, shortlinks,
+               signatures, tco, tidy, twitter, urlheading, vimeo, youtube, ytheading)
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
 FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture,
-            "consent": consent, "described": described, "tco": tco}
+            "consent": consent, "signatures": signatures, "reader": reader, "described": described,
+            "urlheading": urlheading, "ytheading": ytheading, "htmlfix": htmlfix, "tco": tco, "shortlinks": shortlinks,
+            "deadlinks": deadlinks}
+# A build runs the families named, in the order named; a note one family changed is handed to the next as it
+# left it, so one note can be cleaned by several (its plan entry says "reader+deadlinks"). Dupes families
+# go first: a note they merge or set aside is not handed on.
 
 
-def check(note, r):
+def check(note, r, known=()):
     """What must hold for any cleaned note; a note that fails is left as it is."""
     problems = []
     old_footer = note.footer.rstrip("\n")
@@ -39,7 +45,7 @@ def check(note, r):
             problems.append(f"fetched file missing: {src}")
     for ref in PICTURE.findall(new):
         rel = picture_path(ref)
-        if rel and not (VAULT / rel).is_file() and rel not in added:
+        if rel and not (VAULT / rel).is_file() and rel not in added and rel not in known:
             problems.append(f"links a missing file: {rel}")
     for t in r.dropped_text:                         # your text: must be in the new note, word for word
         if t not in new:
@@ -47,10 +53,14 @@ def check(note, r):
     return problems
 
 
+DUPES = ("dupes", "pagedupes", "carddupes", "exactdupes")
+
+
 def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
     items = []
     prev = WORK / "preview"
-    grouping = {"pagedupes": dupes.page_groups, "carddupes": dupes.card_groups}.get(fam, dupes.groups)
+    grouping = {"pagedupes": dupes.page_groups, "carddupes": dupes.card_groups,
+                "exactdupes": dupes.exact_groups}.get(fam, dupes.groups)
     for base, new, added, removed, flags, group in dupes.build_plan(notes, log, grouping):
         if base in plan["notes"] or any(n in plan["notes"] for n in removed):
             continue                                 # a note another family of this build changes
@@ -75,11 +85,13 @@ def build_dupes(notes, plan, linked_by, stats, log, fam="dupes"):
         stats[f"{fam}: notes merged away"] += len(removed)
         stats[f"{fam}: files set aside"] += len(aside)
     what = {"pagedupes": "clips of the same page with the same text and pictures",
+            "exactdupes": "the same note twice (same heading, same text)",
             "carddupes": "a single card of the same page"}.get(fam, "cards of the same tweet")
     intro = (f"<p>{len(items)} groups of notes that are {what}; each is merged into the note "
              f"on the left, and the others are set aside with their files (moved out of the vault on apply, "
              f"not deleted). Nothing in the vault has changed yet.</p>")
-    title = {"pagedupes": "Clean clips: pages clipped twice", "carddupes": "Clean clips: the same link saved twice"}.get(
+    title = {"pagedupes": "Clean clips: pages clipped twice", "carddupes": "Clean clips: the same link saved twice",
+             "exactdupes": "Clean clips: the same note twice"}.get(
         fam, "Clean clips: duplicate tweets")
     (WORK / f"review-{fam}.html").write_text(review.page(title, intro, items), encoding="utf-8")
 
@@ -92,7 +104,8 @@ def build(families=None, log=print):
     prev.mkdir(parents=True)
     plan = {"vault": str(VAULT), "notes": {}}
     stats = Counter()
-    claimed = set()
+    merged = set()                                   # notes a merge of this build keeps or sets aside
+    current = {}                                     # name -> the note as an earlier family of this build left it
     notes = {f[:-3]: Note.read(f[:-3]) for f in sorted(os.listdir(VAULT)) if f.endswith(".md")}
     linked_by = {}                                   # vault-relative file -> notes linking it
     for name, note in notes.items():
@@ -101,28 +114,30 @@ def build(families=None, log=print):
             if rel and rel.startswith("assets/"):
                 linked_by.setdefault(rel, set()).add(name)
     for fam in families:
-        if fam in ("dupes", "pagedupes", "carddupes"):
+        if fam in DUPES:
             build_dupes(notes, plan, linked_by, stats, log, fam)
+            merged |= set(plan["notes"])
             continue
         mod = FAMILIES[fam]
         items = []
-        for name, note in notes.items():
+        for name, orig in notes.items():
             f = f"{name}.md"
-            if name in claimed or name in plan["notes"]:   # changed by an earlier family of this build
+            if name in merged:
                 continue
+            note = current.get(name, orig)               # a later family works on what an earlier one left
             if not mod.is_family(note):
                 continue
             r, why = mod.extract(note)
             if r is None:
-                if why not in ("nothing to tidy", "nothing to drop"):
+                if not why.startswith("nothing to"):
                     stats[f"{fam}: left as it is ({why})"] += 1
                 continue
-            problems = check(note, r)
+            earlier = plan["notes"].get(name)
+            problems = check(note, r, {a["rel"] for a in earlier["add"]} if earlier else ())
             if problems:
                 stats[f"{fam}: left as it is (failed a check)"] += 1
                 log(f"  {name}: " + "; ".join(problems[:3]))
                 continue
-            claimed.add(name)
             stats[f"{fam}: changed ({r.layout})"] += 1
             # set aside only this note's own files that no note links any more
             dropped = sorted({d for d in r.dropped_pictures
@@ -131,9 +146,17 @@ def build(families=None, log=print):
                               and not (linked_by.get(d, set()) - {name})})
             out = prev / f
             out.write_text(r.new_text, encoding="utf-8")
-            plan["notes"][name] = {"family": fam, "layout": r.layout, "sha1_before": sha1(VAULT / f),
-                                   "sha1_after": sha1(out), "set_aside": dropped, "notes": r.notes,
-                                   "add": [{"src": src, "rel": rel, "sha1": sha1(src)} for src, rel in r.added]}
+            entry = {"family": fam, "layout": r.layout, "sha1_before": sha1(VAULT / f),
+                     "sha1_after": sha1(out), "set_aside": dropped, "notes": r.notes,
+                     "add": [{"src": src, "rel": rel, "sha1": sha1(src)} for src, rel in r.added]}
+            if earlier:
+                entry.update(family=f"{earlier['family']}+{fam}", layout=f"{earlier['layout']}; {r.layout}",
+                             set_aside=sorted(set(earlier["set_aside"]) | set(dropped)),
+                             notes=earlier["notes"] + r.notes, add=earlier["add"] + entry["add"])
+            if r.rename or (earlier and earlier.get("rename")):
+                entry["rename"] = True
+            plan["notes"][name] = entry
+            current[name] = Note.parse(name, r.new_text)
             items.append({"name": name, "family": fam, "layout": r.layout, "before": note.text,
                           "after": r.new_text, "dropped": dropped, "notes": r.notes,
                           "added": {rel: src for src, rel in r.added}})

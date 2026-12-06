@@ -121,8 +121,8 @@ def words(url):
         last = unquote(urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1])
     except ValueError:
         return ""
-    last = re.sub(r"\.(html?|php|aspx?|jpe?g|png|gif|webp)$", "", last, flags=re.I)
-    toks = [t for t in re.split(r"[-_+.\s]+", last) if t and not re.fullmatch(r"[0-9a-f]{8,}|\d{5,}", t, re.I)]
+    last = re.sub(r"\.(html?|php|aspx?|jpe?g|png|gif|webp|pdf|txt|zip|mov|mp4|swf)$", "", last, flags=re.I)
+    toks = [t for t in re.split(r"[-_+.\s]+", last) if t and not re.fullmatch(r"[0-9a-f]{8,}|[a-z]{0,3}\d{5,}", t, re.I)]
     if sum(1 for t in toks if re.search(r"[A-Za-z]{2}", t)) < 2:
         return ""
     s = " ".join(toks)

@@ -59,7 +59,10 @@ class Note:
 
     @classmethod
     def read(cls, name, vault=VAULT):
-        text = (vault / f"{name}.md").read_text(encoding="utf-8")
+        return cls.parse(name, (vault / f"{name}.md").read_text(encoding="utf-8"))
+
+    @classmethod
+    def parse(cls, name, text):
         n = cls(name, text)
         if FOOTER_SEP in text:
             n.body, n.footer = text.rsplit(FOOTER_SEP, 1)
@@ -164,3 +167,4 @@ class Result:
     dropped_text: list = field(default_factory=list)       # lines dropped that no rule recognised as page text
     notes: list = field(default_factory=list)              # things to look at in the review
     added: list = field(default_factory=list)              # (file in WORK, vault-relative path) to copy in
+    rename: bool = False                                    # the heading now says what the note is: rename it after

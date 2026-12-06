@@ -1,7 +1,10 @@
 """Rename notes whose name says nothing after their heading: Untitled-N notes with a heading now (tweet
 cards, described pictures), note-tweet-N and Shared-content-N notes that are now tweet cards,
 Google-Image-Result-for-… notes now headed after their page, youtube-com-watch… notes headed with the
-video's title, and Before-you-continue-to-… notes headed with their link's title.
+video's title, and Before-you-continue-to-… notes headed with their link's title. Also each note the last
+build marked for a new name (its plan entry has "rename": a family gave it a heading that says what it is,
+such as a Google Reader item without its number, a described picture, a bookmark headed with its address),
+once that build is applied and the note not changed since.
 
 The new name is made from the heading the way notes-to-vault named the vault's notes (its build.slug:
 the heading's ASCII words joined by "-", cut at a word boundary within 80 characters), with the
@@ -80,15 +83,26 @@ def relink(text, moves):
     return NOTE_LINK.sub(sub, text)
 
 
+def marked():
+    """The notes the last build gave a heading worth a name, as that build left them."""
+    p = WORK / "plan.json"
+    if not p.exists():
+        return set()
+    plan = json.loads(p.read_text(encoding="utf-8"))
+    return {n for n, e in plan["notes"].items() if e.get("rename") and not e.get("remove")
+            and (VAULT / f"{n}.md").is_file() and sha1(VAULT / f"{n}.md") == e["sha1_after"]}
+
+
 def build(log=print):
     names = sorted(f[:-3] for f in os.listdir(VAULT) if f.endswith(".md"))
+    flagged = marked()
     taken = {n.lower() for n in names} | {d.lower() for d in os.listdir(VAULT / "assets")}
     texts = {n: (VAULT / f"{n}.md").read_text(encoding="utf-8") for n in names}
     todo, skipped = [], []
     for old in names:
         first = texts[old].split("\n", 1)[0]
         heading = first[2:].strip() if first.startswith("# ") else ""
-        if not heading or not any(rx.match(old) and ok(heading) for rx, ok in RULES):
+        if not heading or not (old in flagged or any(rx.match(old) and ok(heading) for rx, ok in RULES)):
             continue
         sharers = [n for n in names if n != old and f"assets/{old}/" in texts[n]]
         if sharers:
@@ -98,6 +112,8 @@ def build(log=print):
         if not base:
             skipped.append((old, "no name from the heading"))
             continue
+        if base.lower() == old.lower() or re.sub(r"-\d+$", "", old).lower() == base.lower():
+            continue                                 # its name already says what its heading says
         new, k = base, 2
         while new.lower() in taken:
             new, k = f"{base}-{k}", k + 1

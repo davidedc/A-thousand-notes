@@ -110,6 +110,16 @@ def card_groups(notes):
     return {u: sorted(v) for u, v in by.items() if len(v) > 1}
 
 
+def exact_groups(notes):
+    """Notes with the same heading and the same text (blank lines aside): the same note saved twice."""
+    by = defaultdict(list)
+    for name, note in notes.items():
+        lines = [l.strip() for l in note.body.split("\n")[1:] if l.strip()]
+        if note.heading and lines:
+            by[(note.heading, "\n".join(lines))].append(name)
+    return {k[0] + " / " + str(i): sorted(v) for i, (k, v) in enumerate(sorted(by.items())) if len(v) > 1}
+
+
 SOURCE_LINE = re.compile(r"^<?(https?://\S+?)>?$")
 
 
@@ -254,7 +264,7 @@ def build_plan(notes, log=print, grouping=groups):
                 linked[t].add(name)
     out, skipped = [], []
     for tid, g in sorted(grouping(notes).items()):
-        r, why = merge(g, notes, linked, pages=grouping is page_groups, cards=grouping is card_groups)
+        r, why = merge(g, notes, linked, pages=grouping in (page_groups, exact_groups), cards=grouping is card_groups)
         if r is None:
             skipped.append((g, why))
             continue

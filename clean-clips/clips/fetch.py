@@ -26,11 +26,14 @@ def _get(url, timeout=20):
 
 
 def fetch_youtube(retry=False, log=print):
+    from . import ytheading
     for f in sorted(VAULT.iterdir()):
         if f.suffix == ".md":
             note = Note.read(f.stem)
             if youtube.is_family(note):
                 youtube.extract(note)                   # fills youtube.WANTS
+            elif ytheading.is_family(note):
+                youtube.WANTS.add(ytheading.video(note))
     out = WORK / "fetch" / "youtube"
     out.mkdir(parents=True, exist_ok=True)
     path = youtube.FETCHED_FILE
@@ -187,7 +190,7 @@ def fetch_consent(retry=False, log=print):
     import html
     import re
     from urllib.parse import parse_qs, urlsplit
-    from . import consent
+    from . import consent, urlheading
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a, **k):
@@ -200,6 +203,10 @@ def fetch_consent(retry=False, log=print):
             if consent.is_family(note):
                 u = consent.wants(consent.card_of(note)[1])
                 if u:
+                    want.append(u)
+            elif urlheading.is_family(note):
+                u = urlheading.full_url(note)
+                if u and consent.YT_NAMED.match(u):
                     want.append(u)
     path = consent.FETCHED_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -297,3 +304,148 @@ def fetch_tco(retry=False, log=print):
         time.sleep(0.35)
     path.write_text(json.dumps(done, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
     return done
+
+
+def fetch_shortlinks(retry=False, log=print):
+    """Where each goo.gl/bit.ly/… link in a note's body leads (shortlinks.py), asked as fetch_tco asks t.co.
+    Answers go to WORK/fetch/shortlinks.json, keyed by host/code."""
+    from urllib.parse import urlsplit
+    from . import shortlinks as tco
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    opener = urllib.request.build_opener(NoRedirect)
+
+    def where(url):
+        try:
+            opener.open(urllib.request.Request(url, headers={"User-Agent": "clean-clips"}), timeout=20)
+            return 200, None
+        except urllib.error.HTTPError as e:
+            loc = e.headers.get("Location") if e.code in (301, 302, 303, 307, 308) else None
+            return e.code, loc
+
+    want = []
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix == ".md":
+            note = Note.read(f.stem)
+            if tco.is_family(note):
+                want += tco.codes(note)
+    path = tco.FETCHED_FILE
+    done = json.loads(path.read_text()) if path.exists() else {}
+    todo = [c for c in dict.fromkeys(want) if c not in done or (retry and not done[c].get("url"))]
+    log(f"{len(set(want))} short links; {len(todo)} not asked yet")
+    for i, code in enumerate(todo, 1):
+        rec = {"checked": TODAY, "chain": []}
+        url = f"https://{code}"
+        try:
+            for _ in range(4):
+                status, loc = where(url)
+                rec["chain"].append([url, status])
+                if not loc:
+                    break
+                url = loc if "://" in loc else f"https://{urlsplit(url).hostname}{loc}"
+                host = re.sub(r"^www\.", "", (urlsplit(url).hostname or "").lower())
+                if host not in tco.SHORTENERS or (host == "goo.gl" and urlsplit(url).path.startswith("/maps")):
+                    rec["url"] = url
+                    break
+                time.sleep(0.3)
+        except Exception as e:
+            rec["chain"].append([url, f"error: {type(e).__name__}"])
+        rec["status"] = rec["chain"][-1][1]
+        done[code] = rec
+        if i % 20 == 0 or i == len(todo):
+            path.write_text(json.dumps(done, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+        log(f"  {i}/{len(todo)} {code}: {rec.get('url') or rec['status']}"[:150])
+        time.sleep(0.35)
+    path.write_text(json.dumps(done, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+    return done
+
+
+def fetch_wayback(retry=False, log=print):
+    """For each dead address in the notes (deadlinks.py), the Wayback Machine's copy closest to the note's
+    created date, from its availability API (archive.org/wayback/available: the address and the date are
+    all that is sent). For a feed redirect, the copy's redirect is then read (not followed) for the article's
+    address. Answers go to WORK/fetch/wayback.json, keyed by address; six at a time, slower when it asks."""
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    from concurrent.futures import ThreadPoolExecutor
+    from . import deadlinks, reader
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
+    path = WORK / "fetch" / "wayback.json"
+    have = json.loads(path.read_text()) if path.exists() else {}
+    want = {}
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix != ".md":
+            continue
+        note = Note.read(f.stem)
+        if not deadlinks.is_family(note):
+            continue
+        if reader.is_family(note):                    # the item's lines as the reader family leaves them
+            r, _ = reader.extract(note)
+            note = Note.parse(note.name, r.new_text) if r else note
+        for u in deadlinks.wanted(note):
+            want.setdefault(u, deadlinks.created(note))
+    todo = [u for u in want if u not in have or (retry and have[u].get("status") not in (200,))]
+    log(f"{len(want)} dead addresses; {len(todo)} not asked yet")
+
+    def get(url, tries=5):
+        for k in range(tries):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
+                    return r.status, r.read()
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 502, 503, 504) and k < tries - 1:
+                    time.sleep(10 * (k + 1))
+                    continue
+                return e.code, b""
+            except Exception:
+                if k < tries - 1:
+                    time.sleep(5 * (k + 1))
+                    continue
+                return None, b""
+
+    def ask(u):
+        q = urllib.parse.urlencode({"url": u, "timestamp": want[u] or "2010"})
+        status, data = get(f"https://archive.org/wayback/available?{q}")
+        rec = {"status": status, "date": want[u]}
+        try:
+            c = json.loads(data).get("archived_snapshots", {}).get("closest") if data else None
+        except ValueError:
+            c = None
+        if c and c.get("available") and str(c.get("status", "200"))[:1] in "23":
+            rec["snapshot"] = re.sub(r"^http://", "https://", c["url"])
+            rec["capture_status"] = c.get("status")
+            if deadlinks.redirector(u) and str(c.get("status"))[:1] == "3":
+                m = re.match(r"^https://web\.archive\.org/web/(\d+)/(.*)$", rec["snapshot"])
+                if m:
+                    try:
+                        opener.open(urllib.request.Request(f"https://web.archive.org/web/{m.group(1)}id_/{m.group(2)}",
+                                                           headers=UA), timeout=60)
+                    except urllib.error.HTTPError as e:
+                        loc = e.headers.get("Location", "")
+                        loc = re.sub(r"^(?:https?://web\.archive\.org)?/web/\d+(?:id_)?/", "", loc)
+                        if loc.startswith("http") and not deadlinks.redirector(loc):
+                            rec["article"] = loc
+                    except Exception:
+                        pass
+        return u, rec
+
+    done = 0
+    with ThreadPoolExecutor(6) as pool:
+        for u, rec in pool.map(ask, todo):
+            have[u] = rec
+            done += 1
+            if done % 100 == 0:
+                path.write_text(json.dumps(have, indent=1) + "\n")
+                log(f"  {done}/{len(todo)}")
+    path.write_text(json.dumps(have, indent=1) + "\n")
+    n = sum(1 for u in want if have.get(u, {}).get("snapshot"))
+    log(f"wayback: {n} of {len(want)} addresses have a copy; {sum(1 for u in want if have.get(u, {}).get('article'))} redirects resolved")

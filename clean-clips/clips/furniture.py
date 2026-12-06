@@ -6,6 +6,13 @@ phrase (links shown as their text, list bullets and emphasis ignored); a line wh
 of a sentence stays. Prices, "Tags: …" lines and © credits stay: they can say something. Headings and
 labels ("## Comments", "**Related Content:**") stay too: what follows them would otherwise read as part
 of the page's own text.
+
+Two sites have their own rules. In a GitHub clip, a line goes when all it holds is links to GitHub's own
+pages (Explore, Pricing, Marketplace, Terms, Privacy, "Contact GitHub"…) or one of its notices ("You can't
+perform that action at this time.", "Failed to load latest commit information.", "© 2020 GitHub, Inc."); a
+README's own "Code" or "Issues" heading stays. In a Wikipedia clip, its menus and notices go ("From
+Wikipedia, the free encyclopedia", "Open main menu", "Read in another language", "Content is available
+under CC BY-SA 3.0…", a lone "edit").
 """
 import re
 
@@ -40,6 +47,23 @@ JUNK = {
     "counts": r"[\d.,]+[km]? (views|likes|shares|retweets|claps|upvotes|points|followers|subscribers|reactions)",
     "player": r"watch later|autoplay|unmute|tap to unmute|replay|0:00( / [\d:]+)?|[\d:]+ / [\d:]+|full ?screen",
 }
+GITHUB_PAGES = re.compile(
+    r"^https?://(?:(?:help|docs|shop|lab|services|resources|partner|enterprise|education|support|desktop|guides)\.github\.com"
+    r"|githubstatus\.com|github\.community|opensource\.guide|github\.blog|(?:www\.)?github\.com/(?:explore|features|about|marketplace"
+    r"|pricing|security|site/|contact|blog|status|events|topics|collections|enterprise|nonprofit|customer-stories|team"
+    r"|education|join|login|logout|dashboard|trending|sponsors|business|personal|open-source|mobile|why-github|learn"
+    r"|pulls|issues|notifications|settings|new|organizations/new|shop|training|integrations|apps|signup|home)\b)")
+GITHUB_NOTICE = re.compile(r"^(?:you can.t perform that action at this time\.|failed to load latest commit information\."
+                           r"|loading latest commit.*|© 20\d\d github, inc\.|desktop version|sign in sign up|join github today"
+                           r"|clone with https|use git or checkout with svn using the web url\.|dismiss|why github\?"
+                           r"|you signed (?:in|out) (?:with|in) another tab or window\. reload to refresh your session\.)$")
+WIKI_NOTICE = re.compile(r"^(?:from wikipedia, the free encyclopedia|jump to (?:navigation|search)|open main menu|about wikipedia"
+                         r"|disclaimers|nearby|random|watch this page|read in another language|desktop|edit|β|mobile view"
+                         r"|content is available under cc by-sa .*|text is available under the creative commons.*"
+                         r"|this page was last edited on .*|retrieved from .*|cookie statement|developers|statistics"
+                         r"|navigation menu|personal tools|not logged in|create account|log in|view history|wikidata item"
+                         r"|printable version|download as pdf|permanent link|page information|cite this page|what links here"
+                         r"|related changes|special pages|upload file|recent changes|community portal|learn to edit|donate)$")
 JUNK_RX = {k: re.compile(r"^(?:" + v + r")[.:!?]*$") for k, v in JUNK.items()}
 SOURCE = re.compile(r"^<?https?://\S+>?$")
 LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
@@ -59,7 +83,31 @@ def is_family(note):
     return len(lines) > 2 and bool(SOURCE.match(lines[-1]))
 
 
-def kind(line):
+def site_kind(line, site):
+    s = line.strip()
+    if not s or s.startswith("#") or PICTURE.search(line):
+        return None
+    if site == "github":
+        targets = re.findall(r"\]\(([^)\s]+)\)", s)
+        if targets and all(GITHUB_PAGES.match(t) for t in targets) and not re.sub(r"[-*•·|→\s]", "", LINK.sub("", s)):
+            return "github menu"
+        if GITHUB_NOTICE.match(norm(line)):
+            return "github notice"
+    if site == "wikipedia" and WIKI_NOTICE.match(norm(line)):
+        return "wikipedia menu"
+    return None
+
+
+def site_of(note):
+    lines = [l.strip() for l in note.body.split("\n") if l.strip()]
+    m = lines and re.match(r"^<?https?://(?:www\.)?(github\.com|[a-z]{2,3}\.(?:m\.)?wikipedia\.org)/", lines[-1])
+    return m and ("github" if m.group(1) == "github.com" else "wikipedia")
+
+
+def kind(line, site=None):
+    k = site and site_kind(line, site)
+    if k:
+        return k
     s = line.strip()
     if PICTURE.search(line) or s.startswith("#") or (s.startswith("**") and s.endswith("**")) or s.rstrip("*_ ").endswith(":"):
         return None                                      # a picture, or a label for what follows: it stays
@@ -72,10 +120,11 @@ def kind(line):
 def extract(note):
     lines = note.body.split("\n")
     out, changes, in_code, removed = [], [], False, False
+    site = site_of(note)
     for i, line in enumerate(lines):
         if line.lstrip().startswith("```"):
             in_code = not in_code
-        k = None if (in_code or i == 0) else kind(line)
+        k = None if (in_code or i == 0) else kind(line, site)
         if k:
             changes.append(f"{k}: {line.strip()[:90]}")
             removed = True

@@ -1,4 +1,5 @@
-"""described: notes that are nothing but a picture (or a few) under "# Untitled". A model (Claude Sonnet)
+"""described: notes that are nothing but a picture (or a few) under a heading that says nothing: "# Untitled",
+a file name ("IMG_0249", "Screen Shot 2013-01-15 at 10.30.00", "Photo 2021-01-15 10:30") or "Feedbin". A model (Claude Sonnet)
 looked at each note's pictures, scaled to 800 px (a note's first four as a 2×2 grid), and wrote a title
 and a short description. The title becomes the heading (and, through `rename`, the note's name); the
 description goes under it, marked as the model's, so a search finds the picture by what is in it:
@@ -12,6 +13,9 @@ description goes under it, marked as the model's, so a search finds the picture 
 
 The model's answers are in WORK/describe/descriptions.json, keyed by note name: {title, description,
 sure}. Where it was unsure ("sure": false), the note still gets them, and the review lists it first.
+
+A picture shared from Feedbin is named after the address it came from, written in hex: under it the note
+says "Saved from <that address>".
 """
 import html
 import json
@@ -37,8 +41,32 @@ def only_pictures(note):
     return bool(lines) and all(PICTURE.fullmatch(l) for l in lines)
 
 
+FILEWORDS = {"img", "dsc", "dscn", "dscf", "pxl", "mvimg", "screen", "shot", "screenshot", "photo", "image", "images",
+             "capture", "cleanshot", "scan", "jpg", "jpeg", "png", "gif", "heic", "webp", "pixels", "pixel", "x", "at",
+             "n", "o", "scaled", "copy", "untitled", "pm", "am", "jpe", "file", "large", "orig", "original", "full", "s",
+             "b", "q", "edited", "picture", "pic", "feedbin"}
+
+
+def says_nothing(heading):
+    """A heading made only of a file name's words: camera prefixes, numbers, dates, hashes, extensions."""
+    words = re.findall(r"[A-Za-z]+", heading)
+    return bool(heading.strip()) and all(w.lower() in FILEWORDS or re.fullmatch(r"[a-f0-9]{6,}", w.lower()) or len(w) <= 1
+                                         for w in words)
+
+
+def saved_from(rel):
+    """The address a Feedbin picture came from, decoded from its hex file name, or None."""
+    import binascii
+    stem = rel.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    try:
+        u = binascii.unhexlify(stem).decode()
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return None
+    return u if re.match(r"https?://\S+$", u) else None
+
+
 def is_family(note):
-    return note.heading == "Untitled" and note.name in descriptions() and only_pictures(note)
+    return note.name in descriptions() and only_pictures(note) and says_nothing(note.heading)
 
 
 def extract(note):
@@ -48,11 +76,13 @@ def extract(note):
     if not title or title.lower() == "untitled" or not re.search(r"[A-Za-z0-9]", title):
         return None, "no usable title"
     rest = note.body.split("\n", 1)[1].lstrip("\n") if "\n" in note.body else ""
-    text = f"# {title}\n\n{LABEL} {desc}\n\n{rest.rstrip()}\n" + FOOTER_SEP + note.footer
-    notes_ = [] if d.get("sure", True) else [f"the model was unsure: {desc}"]
     pics = [picture_path(r) for r in PICTURE.findall(note.text) if picture_path(r)]
+    sources = [u for u in dict.fromkeys(saved_from(p) for p in pics) if u] if note.heading == "Feedbin" else []
+    tail = "".join(f"\n\nSaved from <{u}>" for u in sources)
+    text = f"# {title}\n\n{LABEL} {desc}\n\n{rest.rstrip()}{tail}\n" + FOOTER_SEP + note.footer
+    notes_ = [] if d.get("sure", True) else [f"the model was unsure: {desc}"]
     return Result(note.name, "described", "sure" if d.get("sure", True) else "unsure", text, kept_pictures=pics,
-                  notes=notes_), None
+                  notes=notes_, rename=True), None
 
 
 def review_page(items, intro):
