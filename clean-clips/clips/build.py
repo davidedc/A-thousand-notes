@@ -6,8 +6,8 @@ import re
 import shutil
 from collections import Counter
 
-from . import (consent, deadlinks, described, dupes, firstline, footers, fullheading, furniture, googlesearch, headinglink,
-               headingtwice, htmlfix, imdb, linkcard, notetweet, oldfiles, reader, retitle, review, rules, series, shortlinks,
+from . import (ampersands, consent, deadlinks, described, dupes, firstline, footers, fullheading, furniture, googlesearch, headinglink,
+               headingtwice, htmlfix, imdb, leftovers, linkcard, notetweet, oldfiles, reader, retitle, review, rules, series, shortlinks,
                signatures, sitename, tags, tco, tidy, tweetheading, twitter, urlheading, vimeo, youtube, ytcard, ytheading)
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
@@ -17,7 +17,7 @@ FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tid
             "deadlinks": deadlinks, "firstline": firstline, "sitename": sitename, "headingtwice": headingtwice,
             "linkcard": linkcard, "tags": tags, "googlesearch": googlesearch, "fullheading": fullheading,
             "ytcard": ytcard, "headinglink": headinglink, "rules": rules, "oldfiles": oldfiles, "footers": footers,
-            "tweetheading": tweetheading, "retitle": retitle}
+            "tweetheading": tweetheading, "retitle": retitle, "ampersands": ampersands, "leftovers": leftovers}
 # A build runs the families named, in the order named; a note one family changed is handed to the next as it
 # left it, so one note can be cleaned by several (its plan entry says "reader+deadlinks"). Dupes families
 # go first: a note they merge or set aside is not handed on.
@@ -154,6 +154,45 @@ def build_empty(notes, plan, linked_by, stats, log):
     (WORK / "review-empty.html").write_text(review.page("Clean clips: empty notes", intro, items), encoding="utf-8")
 
 
+DEAD_LINE = re.compile(r"^(?:\*\*\[(?:[^\]\\]|\\.)*\]\(https?://[^)\s]+\)\*\*.*|\*This link no longer works .*\*|<?https?://\S+>?)$")
+
+
+def build_deadcards(notes, plan, linked_by, stats, log):
+    """deadcards: tweet bookmarks whose tweet is gone and that hold nothing else: a note tagged #deadLink whose
+    text is only its card, labelled with no more than "<author> on Twitter", and the line saying the link no
+    longer works, with no picture and no line of its own owner's. Each is set aside like a merged duplicate
+    (moved out of the vault on apply, not deleted). A dead video's card stays (its title can be looked for
+    elsewhere), and so does one another note links, or that keep-as-is.txt lists."""
+    from .furniture import keep_as_is
+    targets = set()
+    for note in notes.values():
+        targets.update(re.findall(r"\]\(([^()\s]+)\.md\)", note.text))
+    items = []
+    for name, note in notes.items():
+        if name in plan["notes"] or "#deadLink" not in note.footer or name in keep_as_is():
+            continue
+        lines = [l.strip() for l in note.body_lines() if l.strip()]
+        if not lines or len(lines) > 2 or not all(DEAD_LINE.match(l) for l in lines) or PICTURE.search(note.body):
+            continue
+        if not any(re.match(r"^\*\*\[[^\]]+ on (?:Twitter|X)\]\(https?://(?:mobile\.|www\.)?(?:twitter|x)\.com/", l) for l in lines):
+            continue                                 # not a tweet card that says only who wrote it
+        if name in targets:
+            stats["deadcards: left as it is (another note links it)"] += 1
+            continue
+        d = VAULT / "assets" / name
+        files = sorted(f"assets/{name}/{f}" for f in os.listdir(d)) if d.is_dir() else []
+        plan["notes"][name] = {"family": "deadcards", "layout": "set aside: only a dead link", "remove": True,
+                               "sha1_before": sha1(VAULT / f"{name}.md"), "sha1_after": None, "set_aside": files,
+                               "notes": [], "add": []}
+        items.append({"name": name, "family": "deadcards", "layout": "set aside: only a dead link", "before": note.text,
+                      "after": "(set aside)", "dropped": files, "notes": [], "added": {}})
+        stats["deadcards: notes set aside"] += 1
+    intro = (f"<p>{len(items)} tweet bookmarks whose tweet X no longer has and that hold nothing else; each is set "
+             f"aside (moved out of the vault on apply, not deleted). Nothing in "
+             f"the vault has changed yet.</p>")
+    (WORK / "review-deadcards.html").write_text(review.page("Clean clips: dead bookmarks", intro, items), encoding="utf-8")
+
+
 def build(families=None, log=print):
     families = families or list(FAMILIES)
     prev = WORK / "preview"
@@ -172,8 +211,8 @@ def build(families=None, log=print):
             if rel and rel.startswith("assets/"):
                 linked_by.setdefault(rel, set()).add(name)
     for fam in families:
-        if fam == "empty":
-            build_empty(notes, plan, linked_by, stats, log)
+        if fam in ("empty", "deadcards"):
+            (build_empty if fam == "empty" else build_deadcards)(notes, plan, linked_by, stats, log)
             merged |= set(plan["notes"])
             continue
         if fam in DUPES:

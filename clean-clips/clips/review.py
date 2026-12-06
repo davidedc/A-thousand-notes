@@ -114,3 +114,20 @@ def headings_page(title, intro, items):
             f"body{{font:14px -apple-system,sans-serif;margin:20px}}td{{vertical-align:top;border-bottom:1px solid #eee;"
             f"padding:4px 8px;max-width:560px}}small{{color:#888}}</style><h2>{html.escape(title)}</h2>{intro}"
             f"<table><tr><th>Heading before</th><th>After</th><th>Note</th></tr>{rows}</table>")
+
+
+def lines_page(title, intro, items, rows_of):
+    """A light page for a family that changes a few lines in many notes: for each note, rows_of(item) gives
+    (before, after) pairs of lines ("" after for a line dropped)."""
+    out = []
+    for it in items:
+        rows = rows_of(it)
+        if not rows:
+            continue
+        cells = "".join(f"<tr><td>{html.escape(a)}</td><td>{html.escape(b) if b else '<i>(dropped)</i>'}</td></tr>"
+                        for a, b in rows)
+        out.append(f"<h3>{html.escape(it['name'])} <small>{html.escape(it['layout'])}</small></h3><table>{cells}</table>")
+    return (f"<!DOCTYPE html><meta charset='utf-8'><title>{html.escape(title)}</title><style>"
+            f"body{{font:14px -apple-system,sans-serif;margin:20px}}h3{{font-size:14px;margin:18px 0 4px}}small{{color:#888;"
+            f"font-weight:normal}}td{{vertical-align:top;border-bottom:1px solid #eee;padding:3px 8px;max-width:620px;"
+            f"word-break:break-all;font-size:13px}}</style><h2>{html.escape(title)}</h2>{intro}{''.join(out)}")
