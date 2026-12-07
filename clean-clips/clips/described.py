@@ -34,6 +34,10 @@ address ("Dweet <number>: …"), or the name of the blog they came from. And not
 heading their owner wrote get a description with no title ("keep_title"): the heading stays, and the
 description under it lets a search find what is in the picture.
 
+Round 15 covers pictures whose card links a blog's or a site's front page and whose heading is only that blog's
+name (titled from the picture; the card keeps the blog's name, since it links the blog, not the picture), and
+those under the page's own title (keep_title).
+
 Round 8 covers more file-name headings ("DSC_0042", "8f3a…e1", "(640x480)"), more owner's headings
 (keep_title), and every picture of a series the series family merges into a gallery (keep_title, so its
 description goes with its pictures). Any note whose first card repeats the old heading as its label gets the
@@ -143,7 +147,9 @@ def extract(note):
     m = CARD_LINE.match(lines[first].strip()) if first is not None else None
     if m:
         old_label = re.match(r"^\*\*\[((?:[^\]\\]|\\.)*)\]", lines[first].strip()).group(1).replace("\\[", "[").replace("\\]", "]")
-        if (reader or old_label.strip() == note.heading.strip()) and not re.search(r" on (?:Twitter|X)$", old_label):
+        front_page = re.fullmatch(r"https?://[^/\s]+/?(?:page/\d+/?|index\.html?)?", m.group(1))
+        if ((reader or old_label.strip() == note.heading.strip()) and not re.search(r" on (?:Twitter|X)$", old_label)
+                and not front_page):                         # a card for a blog's front page keeps the blog's name
             # the card line takes the new title as its label (a tweet card keeps "<author> on Twitter")
             label = title.replace("[", "\\[").replace("]", "\\]")
             lines[first] = f"**[{label}]({m.group(1)})**{m.group(2)}"
