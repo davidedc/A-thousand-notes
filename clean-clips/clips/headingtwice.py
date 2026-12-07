@@ -1,11 +1,22 @@
 """headingtwice: notes whose first line under the heading says the heading again, as a second "# …" line or
 as a plain line (Evernote kept a note's title as its first line too, and the vault made it the heading). The
-repeat goes and the heading stays; a line that says more than the heading (a link, a longer sentence) is not
-a repeat.
+repeat goes and the heading stays; a line that says more than the heading (a longer sentence) is not a repeat.
+
+A repeat that is a link ("## [The title](…)", "[The title](…)", "**[The title](…)**") goes when it links the
+clip's own address, which the note keeps on its last line; one that links elsewhere becomes a card,
+"**[The title](…)** · example.com", as clips of a link have. A card already ("… · example.com") stays, and so
+do a link whose words are an address, one through a dead feed redirector (feedproxy.google.com), and a plain line
+that holds an address ("<https://…>": the note's only link to it).
 """
 import re
+from urllib.parse import urlsplit
 
-from .common import FOOTER_SEP, Result
+from . import sitemenus
+from .common import FOOTER_SEP, Result, card
+
+ADDRESS = re.compile(r"\s*(?:https?://|www\.|[\w-]+(?:\.[\w-]+)+/)", re.I)   # words that are an address
+LINKED = re.compile(r"\s*(?:#{1,6}\s+)?(?:[*_]{2})?\[(?P<label>(?:[^\[\]\n]|\\[\[\]])+)\]\((?P<url>[^)\s]+)(?:\s+\"[^\"]*\")?\)"
+                    r"(?:[*_]{2})?\s*")
 
 
 def norm(s):
@@ -14,15 +25,30 @@ def norm(s):
     return re.sub(r"\W+", " ", s).strip().lower()
 
 
+def same_page(a, b):
+    key = lambda u: (re.sub(r"^www\.", "", (urlsplit(u).hostname or "").lower()), urlsplit(u).path.rstrip("/"),
+                     urlsplit(u).query)
+    try:
+        return key(a) == key(b)
+    except ValueError:
+        return False
+
+
 def repeat_at(note):
-    """The index of the line that repeats the heading, or None."""
+    """(index of the line that repeats the heading, its link's label and address or None), or None."""
     h = norm(note.heading)
     if not h:
         return None
     lines = note.body.split("\n")
     for i, l in enumerate(lines[1:], 1):
         if l.strip():
-            return i if norm(l) == h and "](" not in l else None
+            if "](" not in l:
+                return (i, None) if norm(l) == h and "://" not in l else None
+            m = LINKED.fullmatch(l)
+            if m and "![" not in m.group("label") and norm(m.group("label").replace("\\", "")) == h \
+                    and not ADDRESS.match(m.group("label")) and "feedproxy.google.com" not in m.group("url"):
+                return i, (m.group("label").replace("\\[", "[").replace("\\]", "]"), m.group("url"))
+            return None
     return None
 
 
@@ -31,13 +57,22 @@ def is_family(note):
 
 
 def extract(note):
-    i = repeat_at(note)
+    i, link = repeat_at(note)
     lines = note.body.split("\n")
+    src = sitemenus.source(note) or ""
+    if link and not (src and same_page(link[1], src)):
+        old = lines[i]
+        lines[i] = card(*link)
+        body = "\n".join(lines)
+        return Result(note.name, "headingtwice", "a link elsewhere, now a card",
+                      body + FOOTER_SEP + note.footer if FOOTER_SEP in note.text else body,
+                      notes=[f"row: {old.strip()}\x1f{lines[i]}"]), None
     gone = lines.pop(i)
     while 1 < i < len(lines) and not lines[i].strip() and not lines[i - 1].strip():
         lines.pop(i)                                  # no double blank line where the repeat was
     body = "\n".join(lines)
-    layout = "a second heading line" if gone.lstrip().startswith("#") else "a plain line"
+    layout = ("a link to the clip's own address" if link else
+              "a second heading line" if gone.lstrip().startswith("#") else "a plain line")
     return Result(note.name, "headingtwice", layout, body + FOOTER_SEP + note.footer if FOOTER_SEP in note.text else body,
                   notes=[]), None
 

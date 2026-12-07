@@ -15,6 +15,7 @@ import re
 from collections import defaultdict
 from datetime import datetime
 from difflib import SequenceMatcher
+from urllib.parse import quote
 
 from PIL import Image
 
@@ -160,14 +161,19 @@ def different_notes(ns, address):
 
 
 def exact_groups(notes):
-    """Notes with the same heading and the same text (blank lines aside): the same note saved twice. A note
+    """Notes with the same heading and the same text (blank lines aside, and each note's own picture folder in
+    its pictures' addresses), whose pictures have the same bytes: the same note saved twice. A note
     merged away that other notes link (an Apple Notes folder's index lists its notes) has those links
     pointed at the note kept."""
     by = defaultdict(list)
     for name, note in notes.items():
-        lines = [l.strip() for l in note.body.split("\n")[1:] if l.strip()]
+        own = f"assets/{quote(name)}/"
+        lines = [l.strip().replace(own, "assets/…/").replace(f"assets/{name}/", "assets/…/")
+                 for l in note.body.split("\n")[1:] if l.strip()]
         if note.heading and lines:
-            by[(note.heading, "\n".join(lines))].append(name)
+            pics = tuple(sha1(VAULT / rel) if (VAULT / rel).is_file() else rel for rel in pictures(note.text)) \
+                if "assets/…/" in "\n".join(lines) else ()
+            by[(note.heading, "\n".join(lines), pics)].append(name)
     return {k[0] + " / " + str(i): sorted(v) for i, (k, v) in enumerate(sorted(by.items())) if len(v) > 1}
 
 

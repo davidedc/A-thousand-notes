@@ -1,5 +1,6 @@
-"""emptylinks: links whose address is empty, "[words]()", left where a clipped page had a button or a link
-the clipper could not keep. FSNotes shows them as links that go nowhere.
+"""emptylinks: links whose address is empty, "[words]()", or goes nowhere ("[words](#)", "javascript:…",
+"about:blank"), left where a clipped page had a button or a link the clipper could not keep. FSNotes shows them
+as links that go nowhere. A link to a place on the page ("#section") is not one of them.
 
 - A button ("Vote up", "Reply", "Show context", "❲-❳", "Copied!", "Next") goes, and so does its line when
   nothing but list marks or separators is left on it.
@@ -16,14 +17,19 @@ import re
 from .common import Result
 from .furniture import keep_as_is
 
-EMPTY = re.compile(r"(?<![!\w\])])\[((?:[^\[\]\\\n]|\\.|!?\[[^\[\]\n]*\]\([^)\s]*\))*)\]\(\s*\)")
+NOWHERE = r"\s*(?:#!?/?|javascript:(?:[^()\n]|\([^()\n]*\))*|about:blank)?\s*"
+EMPTY = re.compile(r"(?<![!\w\])])\[((?:[^\[\]\\\n]|\\.|!?\[[^\[\]\n]*\]\([^)\s]*\))*)\]\(" + NOWHERE + r"\)")
 BUTTON = re.compile(r"(?i)^(?:vote ?up|vote ?down|up ?vote|down ?vote|❲\s*[-–+]\s*❳|\[\s*[-–+]\s*\]|show context|context|"
                     r"parent|permalink|reply|replies|add comment|comment|comments|share|e-?mail|mail|print|tweet|save|"
                     r"report|hide|flag|edit|delete|embed|give award|copy|copied!?|show trimmed content|show (?:more|less)|"
                     r"more|less|expand|collapse|load more comments|continue this thread|next|prev|previous|"
                     r"\(\d+ child(?:ren)?\)|back|like|unlike|follow|unfollow|close|×|✕|↓|↑|rewind|play|pause|mute|unmute|"
-                    r"full ?screen|add ?this|(?:e-?mail|share|print)\s*\(opens in new window\)|)$")
-LEFT_OVER = re.compile(r"^[\s*\-+•·|,;/]*$")
+                    r"full ?screen|add ?this|(?:e-?mail|share|print)\s*\(opens in new window\)|»|\+|[-](?:\s*\w+ it)?|"
+                    r"load (?:more|all) comments?(?:\s*\(\d+ repl(?:y|ies)\))?|show bad comments \(\)|inshare|linkedin|"
+                    r"disable mathjax|feedback|shop|filter|article navigation|click (?:here )?to (?:enlarge image|open overlay gallery)|"
+                    r"write a review|search|explore|manage cookies.*|log ?in|login or register to comment|\^ flag|"
+                    r"follow this story|get started|get your free account|❲?show bibtex❳?|journal info|download|)$")
+LEFT_OVER = re.compile(r"^\s*(?:#{1,6}\s*)?[\s*\-+•·|,;/]*$")
 
 
 def fix_line(line):
@@ -50,7 +56,7 @@ def fix_line(line):
     return new, done
 
 
-MENU_ITEM = re.compile(r"^\s*[*-] \[([^\[\]\n]{1,40})\]\(\s*\)\s*$")
+MENU_ITEM = re.compile(r"^\s*[*-] \[([^\[\]\n]{1,40})\]\(" + NOWHERE + r"\)\s*$")
 
 
 def dead_menus(lines):
@@ -102,7 +108,7 @@ def changes(note):
 
 
 def is_family(note):
-    if note.name in keep_as_is() or "]()" not in note.body.replace("]( )", "]()"):
+    if note.name in keep_as_is() or not re.search(r"\]\((?:\s*\)|#!?/?\)|javascript:|about:blank)", note.body):
         return False
     return bool(changes(note)[1])
 

@@ -9,7 +9,7 @@ from collections import Counter
 from . import (addresscard, addresses, amazon, anchormarks, ampersands, autolinks, bookmarkcard, boldheadings, bullets, consent, copyright, deadlinks, described, dupes, firstline, footers, fullheading, furniture, googlesearch, headinglink,
                emptyheadings, emptylinks, emptyrows, excerptcard, mastodon, mobilelinks, pagechrome, stackexchange, footnotes, headingtwice, htmlfix, imdb, leftovers, licences, linkcard, notetweet, oldfiles, reader, retitle, review, related, repeats, rules, series, shortlinks,
                quoteedges, signatures, sitemenus, sitename, tags, tco, tidy, twice, tweetheading, twitter, urlheading, vimeo, youtube, ytcard, ytheading,
-               reddit, wikichrome, postnav, searchtitle, githubchrome)
+               reddit, wikichrome, postnav, searchtitle, githubchrome, listnumbers, lonedots, paraheadings, entities)
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
 FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture,
@@ -26,7 +26,8 @@ FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tid
             "mastodon": mastodon, "pagechrome": pagechrome, "boldheadings": boldheadings, "emptyrows": emptyrows,
             "bookmarkcard": bookmarkcard, "amazon": amazon, "autolinks": autolinks, "quoteedges": quoteedges,
             "reddit": reddit, "wikichrome": wikichrome, "postnav": postnav, "searchtitle": searchtitle,
-            "githubchrome": githubchrome}
+            "githubchrome": githubchrome, "listnumbers": listnumbers, "lonedots": lonedots,
+            "paraheadings": paraheadings, "entities": entities}
 # A build runs the families named, in the order named; a note one family changed is handed to the next as it
 # left it, so one note can be cleaned by several (its plan entry says "reader+deadlinks"). Dupes families
 # go first: a note they merge or set aside is not handed on.

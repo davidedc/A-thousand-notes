@@ -10,9 +10,12 @@ A line goes when it is nothing but such links, and every one of them stays on th
     Page 1 of 151 [2](https://example.org/page/2/) [3](https://example.org/page/3/)
     [Next](https://example.org/page/2)                       [« earlier](https://example.org/?start=20)
 
+So does a line that is only a "Read more" or "More" link ("Continue reading →", "Read the full story", "More »")
+to the very page the note was clipped from, which the note keeps on its last line.
+
 A line with words of its own ("Previous post on this can be found [here](…)", "Previously, [a post](…)") stays,
 and so do links to other sites, guillemets used as quotation marks ("[« A title » – a review](…)"), lines in
-code or quotes, and "Read more »" style links.
+code or quotes, and "Read more »" links to another page.
 """
 import re
 
@@ -91,9 +94,20 @@ def kind(line, site):
     return "neighbour posts" if ok == len(labels) else None
 
 
+READ_MORE = re.compile(r"(?i)\s*(?:[*+-]\s+|\d+\.\s+)?(?:[*_]{1,2})?\[(?:[*_]{1,2})?(?:continue reading|read (?:the )?(?:full|rest|more)|"
+                       r"read more|keep reading|full (?:story|article|post)|more)\b[^\]]{0,40}\]\((https?://[^)\s]+)\)"
+                       r"(?:[*_]{1,2})?\W{0,4}")
+
+
+def own_page(url, src):
+    key = lambda u: (domain(u), re.sub(r"/(?:index\.html?)?$", "", u.split("://", 1)[-1].split("#")[0].split("/", 1)[-1] if "/" in u.split("://", 1)[-1] else ""))
+    return key(url) == key(src)
+
+
 def plan(note):
     from .sitemenus import source
-    site = domain(source(note) or "")
+    src = source(note) or ""
+    site = domain(src)
     if not site:
         return {}
     lines = note.body.split("\n")
@@ -104,7 +118,8 @@ def plan(note):
             continue
         if i == 0 or code or l.startswith("    "):
             continue
-        k = kind(l, site)
+        m = READ_MORE.fullmatch(l)
+        k = "read more, to this page" if m and own_page(m.group(1), src) else kind(l, site)
         if k:
             hits[i] = k
     return hits

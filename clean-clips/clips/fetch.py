@@ -725,7 +725,15 @@ def fetch_feedproxy(retry=False, log=print):
     Wayback Machine's capture index is asked for captures of the link (matching on the item's id, so http and
     https copies count), and a capture of the redirect is read, not followed, for the article's address. The
     links alone are sent, to web.archive.org, one at a time and slowly, as the index asks. Answers go to
-    WORK/fetch/feedproxy.json, keyed by link."""
+    WORK/fetch/feedproxy.json, keyed by link.
+
+    A link whose redirect was never captured is found two other ways, when it ends with the article's own last
+    part ("…/~3/<id>/some-post.html"): the note's own address, when it ends the same way; else the index's
+    captures of the article's address on the feed's site, built from the patterns in WORK/fetch/feedsites.json
+    (feed name → its sites' addresses, written by hand, "example.org/{y}/{m}/{slug}"), for the month the note
+    was saved and those around it; a pattern with "{d}" (a day, or a part not known) asks for the captures
+    under what comes before it that end the same way. Only those addresses are sent. A link that ends with
+    its id alone stays as it is."""
     import time
     import urllib.error
     import urllib.parse
@@ -739,12 +747,13 @@ def fetch_feedproxy(retry=False, log=print):
     opener = urllib.request.build_opener(NoRedirect)
     path = WORK / "fetch" / "feedproxy.json"
     have = json.loads(path.read_text()) if path.exists() else {}
-    want = set()
+    want, notes_of = set(), {}
     for f in sorted(VAULT.iterdir()):
         if f.suffix == ".md":
             for m in re.finditer(r"https?://feedproxy\.google\.com/~r/[^\s)\]>*\"']+", f.read_text(encoding="utf-8", errors="replace")):
                 if not PRIVATE.search(m.group(0)):
                     want.add(m.group(0))
+                    notes_of.setdefault(m.group(0), []).append(f.stem)
     todo = [u for u in sorted(want) if u not in have or have[u].get("error") or (retry and not have[u].get("article"))]
     log(f"{len(want)} Feedburner links; {len(todo)} to ask")
 
@@ -794,4 +803,61 @@ def fetch_feedproxy(retry=False, log=print):
         path.write_text(json.dumps(have, indent=1) + "\n")
         log(f"  {n}/{len(todo)} {'→ ' + rec['article'][:70] if rec.get('article') else rec.get('error') or str(rec.get('captures')) + ' captures'}")
         time.sleep(3)
+    from urllib.parse import urlsplit
+    from .sitemenus import source
+    sites_file = WORK / "fetch" / "feedsites.json"
+    sites = json.loads(sites_file.read_text()) if sites_file.exists() else {}
+
+    def months(name):
+        """The note's created month and those around it, most likely first: a post is saved after it appears."""
+        m = re.search(r"created:? (\d{4})-(\d{2})", Note.read(name).text)
+        if not m:
+            return []
+        y, mo = int(m.group(1)), int(m.group(2)) - 1
+        return [(str(y + (mo + k) // 12), f"{(mo + k) % 12 + 1:02d}") for k in (0, -1, -2, 1, -3)]
+
+    last = lambda url: re.sub(r"\.[a-z]{2,5}$", "", urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1].lower())
+    for u in sorted(want):
+        rec = have.setdefault(u, {})
+        m = re.match(r"https?://feedproxy\.google\.com/~r/(.+?)/~3/[^/]+/([^?#]+?)/?(?:[?#].*)?$", u)
+        if rec.get("article") or not m:
+            continue
+        feed, slug = m.group(1), m.group(2)
+        for name in notes_of.get(u, []):
+            src = source(Note.read(name)) or ""
+            if src and "feedproxy" not in src and last(src) == last(slug):
+                rec.update(article=src, how="the note's own address")
+                break
+        templates = sites.get(feed, [])
+        if rec.get("article") or not templates or (rec.get("slug_asked") and not retry):
+            continue
+        asked = set()
+        for t in templates:
+            for y, mo in (months(notes_of[u][0]) if "{y}" in t else [("", "")]):
+                url = t.format(y=y, m=mo, slug=slug, d="\x00")
+                if url in asked:
+                    continue
+                asked.add(url)
+                params = [("url", url.split("\x00")[0]), ("output", "json"), ("limit", "50"),
+                          ("fl", "original,timestamp,statuscode"), ("filter", "!statuscode:[45]..")]
+                if "\x00" in url:                     # a day or a part not known: the captures under the
+                    params += [("matchType", "prefix"), ("collapse", "urlkey"),        # month, by last part
+                               ("filter", "original:.*/" + re.escape(slug) + "/?")]
+                data, err = get(f"https://web.archive.org/cdx/search/cdx?{urllib.parse.urlencode(params)}")
+                rec["slug_asked"] = time.strftime("%Y-%m-%d")
+                time.sleep(2)
+                if err:
+                    rec["slug_error"] = err
+                    continue
+                rows = [r for r in json.loads(data or b"[]")[1:] if last(r[0]) == last(slug) and "?" not in r[0]]
+                if rows:
+                    best = min(rows, key=lambda r: (len(r[0]), r[1]))
+                    rec.update(article=re.sub(r"^(https?://[^/:]+):(?:80|443)(?=/)", r"\1", best[0]), capture=best[1],
+                               how="the Wayback Machine's copy of the article on its site")
+                    break
+            if rec.get("article"):
+                break
+        path.write_text(json.dumps(have, indent=1) + "\n")
+        log(f"  {u[29:90]} → {rec.get('article', 'not found')[:80]} ({rec.get('how', '')})")
+    path.write_text(json.dumps(have, indent=1) + "\n")
     log(f"feedproxy: {sum(1 for u in want if have.get(u, {}).get('article'))} of {len(want)} links resolved")
