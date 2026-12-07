@@ -6,9 +6,9 @@ import re
 import shutil
 from collections import Counter
 
-from . import (addresscard, addresses, ampersands, bullets, consent, copyright, deadlinks, described, dupes, firstline, footers, fullheading, furniture, googlesearch, headinglink,
-               emptylinks, headingtwice, htmlfix, imdb, leftovers, licences, linkcard, notetweet, oldfiles, reader, retitle, review, related, rules, series, shortlinks,
-               signatures, sitemenus, sitename, tags, tco, tidy, tweetheading, twitter, urlheading, vimeo, youtube, ytcard, ytheading)
+from . import (addresscard, addresses, anchormarks, ampersands, bullets, consent, copyright, deadlinks, described, dupes, firstline, footers, fullheading, furniture, googlesearch, headinglink,
+               emptyheadings, emptylinks, excerptcard, footnotes, headingtwice, htmlfix, imdb, leftovers, licences, linkcard, notetweet, oldfiles, reader, retitle, review, related, repeats, rules, series, shortlinks,
+               signatures, sitemenus, sitename, tags, tco, tidy, twice, tweetheading, twitter, urlheading, vimeo, youtube, ytcard, ytheading)
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
 FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture,
@@ -19,7 +19,9 @@ FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tid
             "ytcard": ytcard, "headinglink": headinglink, "rules": rules, "oldfiles": oldfiles, "footers": footers,
             "tweetheading": tweetheading, "retitle": retitle, "ampersands": ampersands, "leftovers": leftovers,
             "sitemenus": sitemenus, "addresscard": addresscard, "emptylinks": emptylinks, "addresses": addresses,
-            "related": related, "copyright": copyright, "licences": licences, "bullets": bullets}
+            "related": related, "copyright": copyright, "licences": licences, "bullets": bullets,
+            "twice": twice, "footnotes": footnotes, "anchormarks": anchormarks, "emptyheadings": emptyheadings,
+            "repeats": repeats, "excerptcard": excerptcard}
 # A build runs the families named, in the order named; a note one family changed is handed to the next as it
 # left it, so one note can be cleaned by several (its plan entry says "reader+deadlinks"). Dupes families
 # go first: a note they merge or set aside is not handed on.

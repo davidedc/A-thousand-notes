@@ -4,9 +4,9 @@ notes in the vault:
     # A kettle that tweets when it boils
     **[A kettle that tweets when it boils](https://www.example.com/news/…)** · example.com
 
-The card's label is the link's own words when it has some, else the heading (without the " · site" a heading
-made from an address ends with). Tasks (a heading starting DONE or TODO) and headings that say nothing are
-left to other rules.
+The card's label is the link's own words when they say more than an address ("www.example.com/news/…"), else
+the heading (without the " · site" a heading made from an address ends with). Tasks (a heading starting DONE
+or TODO) and headings that say nothing are left to other rules.
 """
 import re
 
@@ -25,7 +25,8 @@ def the_link(note):
         return None
     url = m.group(1) or m.group(3)
     text = (m.group(2) or "").replace("\\[", "[").replace("\\]", "]").strip()
-    return url, ("" if not text or re.match(r"https?://", text) else text)
+    address_like = re.match(r"(?:https?://|www\.)", text) or re.fullmatch(r"[\w-]+(?:\.[\w-]+)+(?:/\S*)?", text)
+    return url, ("" if not text or address_like else text)
 
 
 def is_family(note):
