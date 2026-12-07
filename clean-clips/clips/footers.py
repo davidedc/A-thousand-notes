@@ -6,7 +6,10 @@ any note, whole lines only, outside code:
 - a blog post's footer: "Permalink | Comment On This Post", "Post tags: <links>", "Filed under:
   <links>" (the label and links only);
 - a comment form's heading and notice: "Leave a Reply", "Leave a Comment Cancel reply", "Your email address
-  will not be published…";
+  will not be published…", "Notify me of follow-up comments via e-mail", "Save my name, email, and website in
+  this browser for the next time I comment.", "Post Your Answer", "You must be logged in to post a comment.";
+- a forum's counters: "show 3 more comments" (Stack Overflow), and "level 2" over each comment of a Reddit
+  thread when the note has three or more such lines;
 - a newsletter's sign-up line ("Sign up for our weekly newsletter", "Sign up for the newsletter <name>") and a
   site's own "Follow us on Twitter…" line (one sentence);
 - a footer of legal links (a line of nothing but links like "Terms of Use", "Privacy Policy", "Cookie Policy",
@@ -38,6 +41,12 @@ RULES = [
     ("post footer", re.compile(r"^permalink \| comment on this post(?: \(\d+\))?(?: \| add to)?$", re.I)),
     ("comment form", re.compile(r"^#{0,6} ?leave a (?:reply|comment)(?: cancel reply)?$|^(?:please be polite\. we appreciate that\. )?"
                                 r"your email address will not be published\b.{0,120}$", re.I)),
+    ("comment form", re.compile(r"^notify me of (?:follow-?up comments|new (?:posts|comments))(?: (?:via|by) e-?mail)?\.?"
+                                r"(?: you can also subscribe without commenting\.?)?$|^save my name, email, and website in this browser"
+                                r" for the next time i comment\.?$|^post your answer(?: discard)?$"
+                                r"|^you must be logged in to post a comment\.?$", re.I)),
+    ("more comments", re.compile(r"^show \d+ more comments?$", re.I)),
+    ("reddit levels", re.compile(r"^level \d+$", re.I)),
     ("newsletter", re.compile(r"^(?:#{1,6} ?)?(?:\* )?sign up for (?:the|our) (?:[\w' ]{1,30} )?newsletter(?: [\w ]{1,25})?\.?"
                               r"(?: subscribe)?$|^(?:#{1,6} ?)?sign up for our newsletter$|^sign up for our (?:daily |weekly )?newsletter"
                               r"(?: and get [^.]{1,80})?\.?$", re.I)),
@@ -119,8 +128,9 @@ def changes(note):
         r = rule_of(l, gh)
         if r:
             marks[i] = r
-    if sum(1 for r in marks.values() if r == "github menu") < 3:
-        marks = {i: r for i, r in marks.items() if r != "github menu"}
+    for menu in ("github menu", "reddit levels"):      # alone, either could be a line of the note's own text
+        if sum(1 for r in marks.values() if r == menu) < 3:
+            marks = {i: r for i, r in marks.items() if r != menu}
     for i, l in enumerate(lines):                    # an empty bullet inside a menu goes with it
         if l.strip() == "*" and marks.get(i - 1) == "github menu" and marks.get(i + 1) == "github menu":
             marks[i] = "github menu"
@@ -133,7 +143,8 @@ def is_family(note):
     b = note.body.lower()
     return any(w in b for w in ("twitter app", "for windows", "permalink", "filed", "post tags", "leave a", "will not be published",
                                 "newsletter", "follow us", "like us", "cookie", "privacy", "terms", "by using", "by continuing",
-                                "github.com", "legal", "gdpr")) and bool(changes(note)[1])
+                                "github.com", "legal", "gdpr", "notify me", "save my name", "post your answer",
+                                "more comment", "level ", "logged in")) and bool(changes(note)[1])
 
 
 def extract(note):
