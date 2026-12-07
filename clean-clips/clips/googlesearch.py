@@ -49,6 +49,7 @@ PLAIN = {"×", "all", "images", "videos", "video", "news", "unable to load more.
          "- - - -"}
 LINK = re.compile(r"(!?)\[((?:[^\]\\]|\\.)*)\]\(([^)\s]*)\)")
 NAME = re.compile(r"Google-Search(?:-\d+)?$")
+NEW_FORM = re.compile(r"^(?:DONE\s+)?Google (?:image )?search: ")     # the heading searchtitle writes
 
 
 def host(url):
@@ -59,7 +60,7 @@ def host(url):
 
 
 def is_family(note):
-    if not (NAME.search(note.name) or re.search(r"[-–—] Google Search$", note.heading)):
+    if not (NAME.search(note.name) or re.search(r"[-–—] Google Search$", note.heading) or NEW_FORM.match(note.heading)):
         return False
     return sum(1 for l in note.body_lines() if l.strip()) >= 5
 
@@ -106,7 +107,7 @@ def search_url(note):
     """The search's words, from the heading, and its address. The kind (Images or web) and Google's host come
     from the clip's own address (Evernote's last line) when it is a search; else from the note's links to
     Google, and a note of ten pictures or more was an image search."""
-    q = re.sub(r"\s*[-–—]\s*Google Search\s*$", "", note.heading)
+    q = re.sub(r"\s*[-–—]\s*Google Search\s*$", "", NEW_FORM.sub("", note.heading))
     q = re.sub(r"^(?:🔎\s*|(?:DONE|TODO)\s+)+", "", q).strip()
     if not q:
         return None, None

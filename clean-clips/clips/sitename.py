@@ -23,7 +23,10 @@ SITES = (r"YouTube|Wikipedia, the free encyclopedia|Wikipedia|Wikimedia Commons|
          r"|Smashing Magazine|(?:[\w& ]{1,30}\s*\|\s*)?(?:Web Updates - )?Google Developers|Flickr - Fotosharing!?"
          r"|(?:(?:Web APIs|JavaScript|CSS: Cascading Style Sheets|HTML: HyperText Markup Language|HTTP) \| )?MDN(?: Web Docs)?"
          r"|(?:[\w&,' ]{2,30} \| )?The Guardian")
-SUFFIX = re.compile(r"\s*(?:\s[-|–—·:]|\s?\||\son|\s(?=\sFlickr))\s+(?P<site>" + SITES + r")\s*$")
+BLOGS = (r"L'OUJEVIPO|How wonderfl!!|Benedict Evans|Don Hopkins|eBay|The New Yorker|Ars Technica|Raspberry Pi"
+         r"|Let's Make Robots!|Learning Three\.js|Adafruit Learning System|OpenProcessing|Ponoko – Blog")
+SUFFIX = re.compile(r"\s*(?:\s[-|–—·:]|\s?\||\son|\s(?=\sFlickr))\s+(?P<site>" + SITES + r")\s*$"
+                    r"|\s*(?:\s[-|–—·«]|\s?\|)\s+(?P<blog>" + BLOGS + r")\s*$")       # sites with words that "on" can end
 LONG_TAIL = re.compile(r"\s*(?::\s*Free Download(?:, Borrow,)? (?:and|&) Streaming\s*:\s*Internet Archive"
                        r"|:\s*free download\. Ebooks library\. On-line books store on(?: Z-Library|…|\.\.\.)?)\s*$", re.I)
 PREFIX = re.compile(r"^(?:\(\d{1,5}\+?\)\s+|▶\s*|(?:All sizes|Alle verf\w*baren Gr\w*en)(?:\s{2,}|\s*\|\s*))+")
@@ -33,6 +36,9 @@ CARD = re.compile(r"^\*\*\[((?:[^\]\\]|\\.)*)\]\((\S+)\)\*\*(.*)$")
 def new_heading(heading):
     h = LONG_TAIL.sub("", PREFIX.sub("", heading))
     for _ in range(2):                                   # "… on Flickr - Photo Sharing!" or "… | Art | Pinterest"
+        m = SUFFIX.search(h)
+        if m and m.group("blog") == "Adafruit Learning System":
+            h = re.sub(r"^Overview \| ", "", h)         # a guide's first page: "Overview | <the guide> | Adafruit …"
         h = SUFFIX.sub("", h)
     if h == heading:                                     # no site's name, count or ▶: punctuation alone stays
         return None
@@ -69,7 +75,7 @@ def extract(note):
     m = SUFFIX.search(LONG_TAIL.sub("", PREFIX.sub("", note.heading)))
     if not m and LONG_TAIL.search(note.heading):
         m = re.search(r"(?P<site>Internet Archive|Z-Library)", note.heading) or re.search(r"(?P<site>On-line books store)", note.heading)
-    what = re.sub(r"Flickr.*", "Flickr", re.sub(r"Wikipedia.*", "Wikipedia", m.group("site"))) if m else "count or ▶ before the title"
+    what = re.sub(r"Flickr.*", "Flickr", re.sub(r"Wikipedia.*", "Wikipedia", m.group("site") or m.group("blog"))) if m else "count or ▶ before the title"
     return Result(note.name, "sitename", what,
                   body + FOOTER_SEP + note.footer if FOOTER_SEP in note.text else body,
                   notes=[f"heading: {note.heading[:90]} → {title[:90]}" + ("; the card's label too" if label_changed else "")],
