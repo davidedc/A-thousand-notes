@@ -318,6 +318,31 @@ def fetch_tco(retry=False, log=print):
 def fetch_shortlinks(retry=False, log=print):
     """Where each goo.gl/bit.ly/… link in a note's body leads (shortlinks.py), asked as fetch_tco asks t.co.
     Answers go to WORK/fetch/shortlinks.json, keyed by host/code."""
+    from . import shortlinks as tco
+    want = []
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix == ".md":
+            note = Note.read(f.stem)
+            if tco.is_family(note):
+                want += tco.codes(note)
+    return _resolve(want, log, retry)
+
+
+def fetch_amazon(retry=False, log=print):
+    """Where each amzn.to link in a note's body leads (amazon.py; not in Open Culture's articles, whose Amazon
+    links go): only the code is sent, and the redirect is read, not followed. Answers go to
+    WORK/fetch/shortlinks.json, keyed by amzn.to/code, with the other short links'."""
+    from . import amazon
+    want = []
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix == ".md":
+            want += amazon.codes(Note.read(f.stem))
+    return _resolve(want, log, retry)
+
+
+def _resolve(want, log, retry=False):
+    """Ask each shortener where its codes lead, as fetch_tco asks t.co: up to four redirects, read and not
+    followed, until an address not on a shortener."""
     from urllib.parse import urlsplit
     from . import shortlinks as tco
 
@@ -334,12 +359,6 @@ def fetch_shortlinks(retry=False, log=print):
             loc = e.headers.get("Location") if e.code in (301, 302, 303, 307, 308) else None
             return e.code, loc
 
-    want = []
-    for f in sorted(VAULT.iterdir()):
-        if f.suffix == ".md":
-            note = Note.read(f.stem)
-            if tco.is_family(note):
-                want += tco.codes(note)
     path = tco.FETCHED_FILE
     done = json.loads(path.read_text()) if path.exists() else {}
     todo = [c for c in dict.fromkeys(want) if c not in done or (retry and not done[c].get("url"))]
@@ -540,8 +559,28 @@ def fetch_tweetwayback(retry=False, log=print):
     log(f"tweetwayback: {sum(1 for t in want if have.get(t, {}).get('text'))} of {len(want)} tweets have their text from a copy")
 
 
+def _page_title(page):
+    """A page's og:title, else its <title>, with its entities read."""
+    import html as html_
+    og = (re.search(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', page, re.I)
+          or re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:title', page, re.I))
+    t = re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
+    title = (og.group(1) if og else t.group(1) if t else "")
+    return re.sub(r"\s+", " ", html_.unescape(html_.unescape(title))).strip()[:300]
+
+
+def _decoded(raw, ctype=""):
+    cs = re.search(r"charset=([\w-]+)", ctype) or re.search(rb'<meta[^>]+charset=["\']?([\w-]+)', raw[:4000], re.I)
+    enc = (cs.group(1).decode() if isinstance(cs.group(1), bytes) else cs.group(1)) if cs else "utf-8"
+    try:
+        return raw.decode(enc, "replace")
+    except LookupError:
+        return raw.decode("utf-8", "replace")
+
+
 def fetch_pagetitles(retry=False, log=print):
-    """The title of each page whose address stands alone on a line in a note's text (addresscard.py): the page
+    """The title of each page whose address stands alone on a line in a note's text (addresscard.py), or is an
+    old bookmark's (bookmarkcard.py): the page
     is asked of its own site, with the address alone, and only its first 300 kB is read, for its og:title or
     <title>. Addresses addresscard.askable refuses (keys, tokens, files, your own user name…) are never sent.
     Answers go to WORK/fetch/pagetitles.json, keyed by address."""
@@ -550,7 +589,7 @@ def fetch_pagetitles(retry=False, log=print):
     import urllib.error
     import urllib.request
     from concurrent.futures import ThreadPoolExecutor
-    from . import addresscard
+    from . import addresscard, bookmarkcard
     from .furniture import keep_as_is
 
     path = WORK / "fetch" / "pagetitles.json"
@@ -559,9 +598,12 @@ def fetch_pagetitles(retry=False, log=print):
     for f in sorted(VAULT.iterdir()):
         if f.suffix != ".md" or f.stem in keep_as_is():
             continue
-        for _, u in addresscard.bare_lines(Note.read(f.stem)):
+        note = Note.read(f.stem)
+        for _, u in addresscard.bare_lines(note):
             if not addresscard.search_label(u) and addresscard.askable(u):
                 want.append(u)
+        if bookmarkcard.wanted(note):
+            want.append(bookmarkcard.wanted(note))
     want = list(dict.fromkeys(want))
     todo = [u for u in want if u not in have or (retry and not have[u].get("title"))]
     log(f"{len(want)} addresses; {len(todo)} not asked yet")
@@ -591,11 +633,7 @@ def fetch_pagetitles(retry=False, log=print):
             rec["status"] = None
             rec["error"] = type(e).__name__
             return u, rec
-        og = (re.search(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', page, re.I)
-              or re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:title', page, re.I))
-        t = re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
-        title = (og.group(1) if og else t.group(1) if t else "")
-        rec["title"] = re.sub(r"\s+", " ", html_.unescape(html_.unescape(title))).strip()[:300]
+        rec["title"] = _page_title(page)
         return u, rec
 
     done = 0
@@ -608,6 +646,78 @@ def fetch_pagetitles(retry=False, log=print):
                 log(f"  {done}/{len(todo)}")
     path.write_text(json.dumps(have, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     log(f"pagetitles: {sum(1 for u in want if have.get(u, {}).get('title'))} of {len(want)} pages gave a title")
+
+
+def fetch_waybacktitles(retry=False, log=print):
+    """For each old bookmark's page (bookmarkcard.py), the title of the Wayback Machine's copy closest to the
+    note's created date: its availability API is given the address and the date, then the copy itself is read
+    (its first 300 kB, as saved: web.archive.org/web/<when>id_/<address>). Addresses addresscard.askable
+    refuses are never sent. Answers go to WORK/fetch/waybacktitles.json, keyed by address."""
+    import urllib.parse
+    from concurrent.futures import ThreadPoolExecutor
+    from . import bookmarkcard, deadlinks
+
+    path = WORK / "fetch" / "waybacktitles.json"
+    have = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    want = {}
+    for f in sorted(VAULT.iterdir()):
+        if f.suffix == ".md":
+            note = Note.read(f.stem)
+            u = bookmarkcard.wanted(note)
+            if u:
+                want.setdefault(u, deadlinks.created(note))
+    todo = [u for u in want if u not in have or (retry and not have[u].get("title"))]
+    log(f"{len(want)} bookmarks; {len(todo)} not asked yet")
+
+    def get(url, tries=4):
+        for k in range(tries):
+            try:
+                req = urllib.request.Request(url, headers={**UA, "Accept": "text/html,*/*;q=0.5"})
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    return r.status, r.read(300_000), r.headers.get("Content-Type", "")
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 502, 503, 504) and k < tries - 1:
+                    time.sleep(10 * (k + 1))
+                    continue
+                return e.code, b"", ""
+            except Exception:
+                if k < tries - 1:
+                    time.sleep(5 * (k + 1))
+                    continue
+                return None, b"", ""
+
+    def ask(u):
+        rec = {"checked": TODAY}
+        q = urllib.parse.urlencode({"url": u, "timestamp": want[u] or "2008"})
+        status, data, _ = get(f"https://archive.org/wayback/available?{q}")
+        rec["status"] = status
+        try:
+            c = json.loads(data).get("archived_snapshots", {}).get("closest") if data else None
+        except ValueError:
+            c = None
+        if not (c and c.get("available") and str(c.get("status", "200")) == "200"):
+            return u, rec
+        m = re.match(r"^https?://web\.archive\.org/web/(\d+)/(.*)$", c["url"])
+        if not m:
+            return u, rec
+        rec["when"] = f"{m.group(1)[:4]}-{m.group(1)[4:6]}-{m.group(1)[6:8]}"
+        rec["snapshot"] = f"https://web.archive.org/web/{m.group(1)}/{m.group(2)}"
+        status, raw, ctype = get(f"https://web.archive.org/web/{m.group(1)}id_/{m.group(2)}")
+        rec["copy_status"] = status
+        if status == 200 and raw and ("html" in ctype.lower() or b"<title" in raw[:20000].lower()):
+            rec["title"] = _page_title(_decoded(raw, ctype))
+        return u, rec
+
+    done = 0
+    with ThreadPoolExecutor(4) as pool:
+        for u, rec in pool.map(ask, todo):
+            have[u] = rec
+            done += 1
+            if done % 25 == 0:
+                path.write_text(json.dumps(have, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+                log(f"  {done}/{len(todo)}")
+    path.write_text(json.dumps(have, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    log(f"waybacktitles: {sum(1 for u in want if have.get(u, {}).get('title'))} of {len(want)} copies gave a title")
 
 
 def fetch_feedproxy(retry=False, log=print):

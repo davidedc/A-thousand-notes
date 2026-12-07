@@ -6,9 +6,9 @@ import re
 import shutil
 from collections import Counter
 
-from . import (addresscard, addresses, anchormarks, ampersands, boldheadings, bullets, consent, copyright, deadlinks, described, dupes, firstline, footers, fullheading, furniture, googlesearch, headinglink,
+from . import (addresscard, addresses, amazon, anchormarks, ampersands, autolinks, bookmarkcard, boldheadings, bullets, consent, copyright, deadlinks, described, dupes, firstline, footers, fullheading, furniture, googlesearch, headinglink,
                emptyheadings, emptylinks, emptyrows, excerptcard, mastodon, mobilelinks, pagechrome, stackexchange, footnotes, headingtwice, htmlfix, imdb, leftovers, licences, linkcard, notetweet, oldfiles, reader, retitle, review, related, repeats, rules, series, shortlinks,
-               signatures, sitemenus, sitename, tags, tco, tidy, twice, tweetheading, twitter, urlheading, vimeo, youtube, ytcard, ytheading)
+               quoteedges, signatures, sitemenus, sitename, tags, tco, tidy, twice, tweetheading, twitter, urlheading, vimeo, youtube, ytcard, ytheading)
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
 FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture,
@@ -22,7 +22,8 @@ FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tid
             "related": related, "copyright": copyright, "licences": licences, "bullets": bullets,
             "twice": twice, "footnotes": footnotes, "anchormarks": anchormarks, "emptyheadings": emptyheadings,
             "repeats": repeats, "excerptcard": excerptcard, "mobilelinks": mobilelinks, "stackexchange": stackexchange,
-            "mastodon": mastodon, "pagechrome": pagechrome, "boldheadings": boldheadings, "emptyrows": emptyrows}
+            "mastodon": mastodon, "pagechrome": pagechrome, "boldheadings": boldheadings, "emptyrows": emptyrows,
+            "bookmarkcard": bookmarkcard, "amazon": amazon, "autolinks": autolinks, "quoteedges": quoteedges}
 # A build runs the families named, in the order named; a note one family changed is handed to the next as it
 # left it, so one note can be cleaned by several (its plan entry says "reader+deadlinks"). Dupes families
 # go first: a note they merge or set aside is not handed on.
@@ -217,6 +218,8 @@ def build(families=None, log=print):
     stats = Counter()
     merged = set()                                   # notes a merge of this build keeps or sets aside
     current = {}                                     # name -> the note as an earlier family of this build left it
+    from .rename import pending
+    held = pending()                                 # waiting for the new name a rename plan gives them
     notes = {f[:-3]: Note.read(f[:-3]) for f in sorted(os.listdir(VAULT)) if f.endswith(".md")}
     linked_by = {}                                   # vault-relative file -> notes linking it
     for name, note in notes.items():
@@ -224,6 +227,10 @@ def build(families=None, log=print):
             rel = picture_path(ref)
             if rel and rel.startswith("assets/"):
                 linked_by.setdefault(rel, set()).add(name)
+    for name in held:                                # their links still count above
+        notes.pop(name, None)
+    if held:
+        stats["held back: a rename plan not yet applied renames or relinks them"] = len(held)
     for fam in families:
         if fam in ("empty", "deadcards"):
             (build_empty if fam == "empty" else build_deadcards)(notes, plan, linked_by, stats, log)

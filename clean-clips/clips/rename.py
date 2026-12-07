@@ -84,13 +84,26 @@ def relink(text, moves):
 
 
 def marked():
-    """The notes the last build gave a heading worth a name, as that build left them."""
-    p = WORK / "plan.json"
-    if not p.exists():
+    """The notes the last build gave a heading worth a name, as that build left them; and those an earlier build
+    marked whose plan was kept in WORK/plans/ (a round applied before its renames were), if still as it left them."""
+    out = set()
+    for p in [WORK / "plan.json"] + sorted((WORK / "plans").glob("*.json")):
+        if not p.exists():
+            continue
+        plan = json.loads(p.read_text(encoding="utf-8"))
+        out |= {n for n, e in plan.get("notes", {}).items() if e.get("rename") and not e.get("remove")
+                and (VAULT / f"{n}.md").is_file() and sha1(VAULT / f"{n}.md") == e["sha1_after"]}
+    return out
+
+
+def pending():
+    """The notes a rename plan not yet applied renames or relinks: a build leaves them as they are, so that the
+    plan still applies (it checks every note is as it found it)."""
+    if not PLAN.exists():
         return set()
-    plan = json.loads(p.read_text(encoding="utf-8"))
-    return {n for n, e in plan["notes"].items() if e.get("rename") and not e.get("remove")
-            and (VAULT / f"{n}.md").is_file() and sha1(VAULT / f"{n}.md") == e["sha1_after"]}
+    whole = json.loads(PLAN.read_text(encoding="utf-8"))
+    return {e[k] for k, es in (("old", whole["renames"]), ("name", whole.get("linkers", []))) for e in es
+            if (VAULT / f"{e[k]}.md").is_file() and sha1(VAULT / f"{e[k]}.md") == e["sha1_before"]}
 
 
 def build(log=print):
