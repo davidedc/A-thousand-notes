@@ -5,6 +5,7 @@ the thumbnails to WORK/fetch/youtube/<id>.jpg; the build reads them from there, 
 Only the video's address is sent (YouTube's oEmbed service, then i.ytimg.com for the picture), with a
 generic user agent and no cookies. A video already fetched is not asked for again; --retry asks again
 for those that failed for a reason other than "not found"."""
+import html
 import json
 import re
 import time
@@ -342,7 +343,8 @@ def fetch_amazon(retry=False, log=print):
 
 def _resolve(want, log, retry=False):
     """Ask each shortener where its codes lead, as fetch_tco asks t.co: up to four redirects, read and not
-    followed, until an address not on a shortener."""
+    followed, until an address not on a shortener. lnkd.in answers with a warning page instead, whose one link
+    outside LinkedIn is the address."""
     from urllib.parse import urlsplit
     from . import shortlinks as tco
 
@@ -353,7 +355,13 @@ def _resolve(want, log, retry=False):
 
     def where(url):
         try:
-            opener.open(urllib.request.Request(url, headers={"User-Agent": "clean-clips"}), timeout=20)
+            r = opener.open(urllib.request.Request(url, headers={"User-Agent": "clean-clips"}), timeout=20)
+            if (urlsplit(url).hostname or "") == "lnkd.in":         # LinkedIn shows a warning page naming the link
+                body = r.read(200000).decode("utf-8", "replace")
+                out = {h for h in re.findall(r'href="(https?://[^"]+)"', body)
+                       if not re.search(r"(?:^|\.)(?:linkedin\.com|licdn\.com)$", urlsplit(h).hostname or "")}
+                if len(out) == 1:
+                    return 200, html.unescape(out.pop())
             return 200, None
         except urllib.error.HTTPError as e:
             loc = e.headers.get("Location") if e.code in (301, 302, 303, 307, 308) else None

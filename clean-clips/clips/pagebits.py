@@ -1,0 +1,86 @@
+"""pagebits: lines a page showed around its text that say nothing once clipped, each on a line of its own:
+
+- a time relative to the day it was clipped: "17 days ago", "6 hrs ago", "Yesterday at 9:15", "3:05 PM";
+- a newsletter box: "Subscribe to our newsletter", "Join our mailing list for the latest news.", "Never miss a
+  post", "Subscribe", with its "Enter your email address" and "Sign up" lines;
+- an advert's label: "Advertisement", "Advertisements", "Report this ad", "Sponsored", "Ad by …";
+- the page's own controls: "Skip to footer", "Scroll to top", "Back to top", "Top of page", "Close Menu";
+- a browser's excuse: "Your browser does not support Java applets. Click here to get Java…".
+
+Only clips (notes with a source address) are read. A line with more on it stays, and so do code, HTML shown as
+text, and notes listed in keep-as-is.txt.
+"""
+import re
+
+from . import sitemenus
+from .common import Result
+from .furniture import keep_as_is
+
+WRAP = r"(?:#{1,6}\s*)?(?:[*+-]\s+)?(?:[*_]{1,3})?\[?"
+END = r"\]?(?:\([^)\s]*\))?(?:[*_]{1,3})?\s*[.!:]?\s*"
+KINDS = [
+    ("a relative time", re.compile(r"\d+\s+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|yrs?)\s+ago|"
+                                   r"(?:yesterday|today) at \d{1,2}:\d{2}\s*(?:[ap]m)?|\d{1,2}:\d{2}\s*[ap]m|just now")),
+    ("a newsletter box", re.compile(r"subscribe(?: (?:to (?:our|the) (?:newsletter|mailing list|blog)|now|today|by e-?mail|via e-?mail|via rss))?|"
+                                    r"sign up(?: (?:for|to) (?:our|the) newsletter.{0,60}| now)?|join (?:our|the) (?:mailing list|newsletter).{0,90}|"
+                                    r"(?:get|join) the newsletter|(?:never|don.t) miss (?:a|an) (?:post|update|story|thing).{0,40}|"
+                                    r"enter your e-?mail(?: address)?(?: here)?\.{0,3}|your e-?mail(?: address)?|e-?mail address|"
+                                    r"subscribe to (?:our|the) newsletter.{0,60}|newsletter sign ?up")),
+    ("an advert's label", re.compile(r"advertisements?|report this ad|sponsored(?: content| links?| post)?|"
+                                     r"ad by [\w .&-]{1,30}|paid content|promoted")),
+    ("a page control", re.compile(r"skip to (?:main )?(?:content|navigation|footer|search)|jump to (?:navigation|search|content)|"
+                                  r"(?:scroll|back|go) to top|top of (?:the )?page|close menu|open menu|toggle navigation")),
+    ("a browser's excuse", re.compile(r"your browser does(?: not|n.t) support .{1,140}|"
+                                      r"(?:you need to |please )?enable javascript .{0,120}|this (?:site|page) requires javascript.{0,80}")),
+]
+LINE = {k: re.compile(WRAP + r"(?:" + rx.pattern + r")" + END, re.I) for k, rx in KINDS}
+
+
+def kind_of(line):
+    s = line.strip()
+    if not s or "<" in s.replace("<http", "") or len(s) > 200:
+        return None
+    for k, rx in LINE.items():
+        if rx.fullmatch(s):
+            return k
+    return None
+
+
+def changes(note):
+    lines = note.body.split("\n")
+    out, gone, code, after = [lines[0]], [], False, False
+    for l in lines[1:]:
+        if l.lstrip().startswith("```"):
+            code = not code
+        k = None if code or l.startswith(("    ", "\t")) else kind_of(l)
+        if k:
+            gone.append((l.strip(), k))
+            after = True
+            continue
+        if after and not l.strip() and not out[-1].strip():
+            continue                                  # no double blank line where a line went
+        if l.strip():
+            after = False
+        out.append(l)
+    return out, gone
+
+
+def is_family(note):
+    if note.name in keep_as_is() or not sitemenus.source(note):
+        return False
+    return bool(changes(note)[1])
+
+
+def extract(note):
+    lines, gone = changes(note)
+    if not gone:
+        return None, "nothing to change"
+    kinds = sorted({k for _, k in gone})
+    return Result(note.name, "pagebits", f"{len(gone)} lines ({', '.join(kinds)})", "\n".join(lines) + note.text[len(note.body):],
+                  notes=[f"row: {l[:160]}\x1f" for l, _ in gone]), None
+
+
+def review_page(items, intro):
+    from .review import lines_page
+    return lines_page("Clean clips: page leftovers", intro, items,
+                      lambda it: [tuple(x[5:].split("\x1f", 1)) for x in it["notes"] if x.startswith("row: ")])

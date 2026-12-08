@@ -1,4 +1,5 @@
-"""shortlinks: links through the other shorteners (goo.gl, bit.ly, j.mp, tinyurl.com, ow.ly, is.gd, buff.ly)
+"""shortlinks: links through the other shorteners (goo.gl, bit.ly, j.mp, tinyurl.com, ow.ly, is.gd, buff.ly, and since
+round 19 wp.me, dlvr.it, fb.me, lnkd.in, tiny.cc, ift.tt, apple.co, spoti.fi, db.tt, trib.al and a few more)
 pointed at the page they lead to, as `tco` does for t.co.
 
 Where each code leads is asked of its shortener (`python3 -m clips fetch shortlinks`: only the code is sent,
@@ -18,13 +19,13 @@ import re
 
 from .common import FOOTER_SEP, WORK, Result, md_url
 
-CODE = r"https?://((?:goo\.gl|bit\.ly|j\.mp|tinyurl\.com|ow\.ly|is\.gd|buff\.ly)/(?!maps/)[A-Za-z0-9_-]+)(?:\?[^\s)\]>\"”]*[^\s)\]>\"”.,;:!?])?"           # t.co's own ?amp=1 goes with it
+CODE = r"https?://((?:goo\.gl|bit\.ly|j\.mp|tinyurl\.com|ow\.ly|is\.gd|buff\.ly|wp\.me|dlvr\.it|fb\.me|lnkd\.in|tiny\.cc|ift\.tt|apple\.co|spoti\.fi|db\.tt|trib\.al|shar\.es|po\.st|rebrand\.ly|cutt\.ly|t\.ly)/(?!maps/)[A-Za-z0-9_-]+)(?:\?[^\s)\]>\"”]*[^\s)\]>\"”.,;:!?])?"           # t.co's own ?amp=1 goes with it
 ANY = re.compile(r"\[([^\]]*)\]\(" + CODE + r"\)|<" + CODE + r">|" + CODE + r"(?![A-Za-z0-9])")
 NOTE_LINK = re.compile(r"\[[^\]]*\]\([^()\s]+\.md\)")           # a link to a note: its label is the note's heading
 SHORTENERS = {"t.co", "bit.ly", "bitly.com", "j.mp", "goo.gl", "ow.ly", "ht.ly", "buff.ly", "tinyurl.com", "fb.me",
               "wp.me", "dlvr.it", "ift.tt", "is.gd", "trib.al", "lnkd.in", "amzn.to", "shar.es", "su.pr", "tiny.cc",
               "po.st", "rebrand.ly", "hubs.ly", "spoti.fi", "apple.co", "nyti.ms", "wapo.st", "econ.st", "bbc.in",
-              "cnn.it", "reut.rs", "ti.me", "mitsha.re", "tcrn.ch", "engt.co", "flip.it", "zpr.io"}
+              "cnn.it", "reut.rs", "ti.me", "mitsha.re", "tcrn.ch", "engt.co", "flip.it", "zpr.io", "db.tt", "cutt.ly", "t.ly"}
 FETCHED_FILE = WORK / "fetch" / "shortlinks.json"
 _fetched = None
 
@@ -54,7 +55,9 @@ def body_lines_outside_code(note):
 
 
 def is_family(note):
-    return any(h in note.body for h in ("goo.gl/", "bit.ly/", "j.mp/", "tinyurl.com/", "ow.ly/", "is.gd/", "buff.ly/")) and bool(codes(note))
+    return any(h in note.body for h in ("goo.gl/", "bit.ly/", "j.mp/", "tinyurl.com/", "ow.ly/", "is.gd/", "buff.ly/", "wp.me/", "dlvr.it/",
+                                     "fb.me/", "lnkd.in/", "tiny.cc/", "ift.tt/", "apple.co/", "spoti.fi/", "db.tt/", "trib.al/",
+                                     "shar.es/", "po.st/", "rebrand.ly/", "cutt.ly/", "t.ly/")) and bool(codes(note))
 
 
 def page(code):
@@ -74,7 +77,8 @@ def page(code):
     host = re.sub(r"^www\.", "", (u.hostname or "").lower())
     if not u.scheme.startswith("http") or "." not in host or "data:" in url:
         return None
-    if host in ("buffer.com", "bitly.com", "bit.ly", "tinyurl.com", "ow.ly", "is.gd", "goo.gl") and u.path.strip("/") == "":
+    if host in ("buffer.com", "bitly.com", "bit.ly", "tinyurl.com", "ow.ly", "is.gd", "goo.gl", "open.spotify.com",
+                "dlvr.it", "tiny.cc") and u.path.strip("/") == "":
         return None
     return fix_url(md_url(url))
 
