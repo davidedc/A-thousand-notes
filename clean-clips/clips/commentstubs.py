@@ -8,7 +8,10 @@
 - a "Comments", "12 Responses" or "Reviews" heading with nothing under it before a heading of its own rank or
   the page's "About me" (what is left once the above went); commenters' names set as headings of another rank
   keep it;
-- Blogger's "Links to this post" heading with only its "Create a Link" under it.
+- Blogger's "Links to this post" heading with only its "Create a Link" under it;
+- a comment form whose heading went before (round 22): two of its lines together ("Name *" over "Website"), or a
+  line only a form has ("Required fields are marked *", "Click here to cancel reply.", "Confirm you are NOT a
+  spammer"). A list of fields ("* Name", "* Email") stays: it may be a page's own table of fields.
 
 Only clips (notes with a source address) are read. Code is left alone, and so are notes listed in keep-as-is.txt.
 """
@@ -26,19 +29,22 @@ NONE = re.compile(r"(?i)no comments?(?: yet)?\.?|comments? \(0\)|0 comments?(?: 
                   r"be the first to (?:comment|respond|review).{0,40}|"
                   r"we are no longer accepting comments.{0,40}|comments? (?:are )?closed\.?")
 FORM_HEAD = re.compile(r"(?i)post a comment|leave a (?:comment|reply)|add (?:a )?comment|write a comment|"
-                       r"comment viewing options|share what you think")
+                       r"comment viewing options|share what you think|comment on this")
 FORM_LINE = re.compile(r"(?i)(?:[*+-]\s+)?(?:name|e-?mail(?: address)?|website|homepage|url|comment|message|"
-                       r"name \*|e-?mail \*|website \(optional\)|e-?mail \(will not be published\)|"
+                       r"name \*|e-?mail \*|website \(optional\)|e-?mail \(will not be published\)|real name|enter your comment(?: here)?\.?|"
                        r"name\s+homepage\s+e-?mail\s+\(will not appear online\)|"
                        r"e-?mail address\s+we won.t publish your e-?mail.{0,80}|"
-                       r"your e-?mail address will not be published\.?.{0,60}|required fields are marked.{0,10}|"
+                       r"your e-?mail address will not be published\.?.{0,60}|required fields are marked.{0,120}|"
                        r"subscribe via e-?mail|preview post comment.{0,5}|newest first(?: newest first)?|"
                        r"oldest first|threaded list - (?:expanded|collapsed)|flat list - (?:expanded|collapsed)|"
                        r"date - (?:newest|oldest) first|\d+ comments per page|select your preferred way to display "
                        r"the comments.{0,80}|save settings|share what you think|"
                        r"attach files by dragging & dropping.{0,200}|uploading your files.{0,200}|"
                        r"you.re not receiving notifications from this thread\.?|please \[?sign in\]?(?:\([^)]*\))? to comment\.?|"
-                       r"notify me of (?:new|follow-up) .{1,60}|post comment|submit comment|cancel reply)\s*\*?")
+                       r"notify me of (?:new|follow-up) .{1,60}|post comment|submit comment|(?:click here to )?cancel reply\.?|confirm you are not a spammer)\s*\*?")
+ONLY_FORM = re.compile(r"(?i)required fields are marked.{0,120}|(?:click here to )?cancel reply\.?|confirm you are not a spammer|"
+                       r"your e-?mail address will not be published\.?.{0,60}|notify me of (?:new|follow-up) .{1,60}|"
+                       r"save my name, e-?mail.{0,120}|post comment|submit comment")
 SECTION = re.compile(r"(?i)(?:\d+\s+)?(?:comments?|responses?|replies|reviews?|discussion)(?: \(\d+\))?")
 ABOUT = re.compile(r"(?i)about (?:me|the author|\w+)$")
 
@@ -60,6 +66,12 @@ def form_after(lines, i, drop, gone):
         drop.add(j); gone.append((lines[j], "comment form"))
 
 
+def form_next(lines, i):
+    """Whether the next line with words is a comment form's line too, neither a heading nor a list item."""
+    nxt = next((x for x in lines[i + 1:i + 4] if x.strip()), "")
+    return bool(nxt) and not HEADING.match(nxt) and not re.match(r"\s*[*+-]\s", nxt) and bool(FORM_LINE.fullmatch(text_of(nxt)))
+
+
 def stubs(lines, gone):
     drop, code = set(), False
     for i, l in enumerate(lines):
@@ -72,6 +84,9 @@ def stubs(lines, gone):
             drop.add(i); gone.append((l, "no comments"))
             form_after(lines, i, drop, gone)
         elif FORM_HEAD.fullmatch(t) and (h or len(t) < 25):
+            drop.add(i); gone.append((l, "comment form"))
+            form_after(lines, i, drop, gone)
+        elif not h and not re.match(r"\s*[*+-]\s", l) and FORM_LINE.fullmatch(t) and (ONLY_FORM.fullmatch(t) or form_next(lines, i)):
             drop.add(i); gone.append((l, "comment form"))
             form_after(lines, i, drop, gone)
         elif h and re.fullmatch(r"(?i)links to this post", t):
@@ -117,7 +132,7 @@ def is_family(note):
     if note.name in keep_as_is() or not sitemenus.source(note):
         return False
     low = note.body.lower()
-    if not any(w in low for w in ("comment", "repl", "respons", "review", "links to this post")):
+    if not any(w in low for w in ("comment", "repl", "respons", "review", "links to this post", "website", "required fields", "spammer")):
         return False
     return bool(changes(note.body.split("\n"))[1])
 

@@ -10,6 +10,10 @@
   Magazine" (round 20);
 - WordPress's like button and the page's loading lines: "Like this:", "Like Loading…", "Be the first to like
   this.", "Loading…", and a "More" button alone (round 21);
+- in a GitHub clip, GitHub's controls (round 22): "Star 1,234", "Fork", "Watch", "Sponsor", "View code", "Go to
+  file", "Add file", "Latest commit message", and the repository's tabs ("Issues", "Pull requests", "Wiki"…) as
+  plain list items, two or more together; a commit line that names its author or hash, and a README's links,
+  stay;
 - an embed's placeholder, where a video or a post was shown: "embed", "[Video]", "Embedded content" (round 20); a
   link to the video itself stays.
 
@@ -48,6 +52,9 @@ KINDS = [
                                       r"(?:you need to |please )?enable javascript .{0,120}|this (?:site|page) requires javascript.{0,80}")),
 ]
 LINE = {k: re.compile(WRAP + r"(?:" + rx.pattern + r")" + END, re.I) for k, rx in KINDS}
+GITHUB = re.compile(WRAP + r"(?:(?:star|unstar|fork|watch|unwatch)(?:\s+[\d,.]+k?)?|sponsor|view code|go to file|add file|"
+                    r"jump to file|latest commit message)" + END, re.I)
+TAB = re.compile(r"(?i)^\s*[*+-]\s+(?:code|issues|pull requests|actions|projects|wiki|security|insights|discussions)(?:\s+\d+)?\s*$")
 
 
 def kind_of(line):
@@ -69,13 +76,28 @@ def kind_of(line):
     return None
 
 
+def github_bits(lines):
+    """{index: kind} of GitHub's controls in a GitHub clip's lines."""
+    out = {}
+    for i, l in enumerate(lines):
+        if i and GITHUB.fullmatch(l.strip()) and not re.search(r"\]\([^)]*#", l):
+            out[i] = "GitHub's controls"
+        if i and TAB.match(l):
+            near = [j for j in range(max(1, i - 2), min(len(lines), i + 3)) if j != i and TAB.match(lines[j])]
+            if near:
+                out[i] = "GitHub's controls"
+    return out
+
+
 def changes(note):
     lines = note.body.split("\n")
+    host = (urlsplit(sitemenus.source(note) or "").hostname or "").lower()
+    gh = github_bits(lines) if host.endswith("github.com") else {}
     out, gone, code, after = [lines[0]], [], False, False
-    for l in lines[1:]:
+    for n, l in enumerate(lines[1:], 1):
         if l.lstrip().startswith("```"):
             code = not code
-        k = None if code or l.startswith(("    ", "\t")) else kind_of(l)
+        k = None if code or l.startswith(("    ", "\t")) else (gh.get(n) or kind_of(l))
         if k:
             gone.append((l.strip(), k))
             after = True

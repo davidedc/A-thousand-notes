@@ -11,7 +11,7 @@ from . import (addresscard, addresses, amazon, anchormarks, ampersands, autolink
                quoteedges, signatures, sitemenus, sitename, tags, tco, tidy, twice, tweetheading, twitter, urlheading, vimeo, youtube, ytcard, ytheading,
                reddit, wikichrome, postnav, searchtitle, githubchrome, listnumbers, lonedots, paraheadings, entities,
                taglinks, commentstubs, invisibles, proxylinks, boldruns, pagebits, garbled, copyrights,
-               textbullets, selflinks, iconglyphs, googleextras, avatars, emptyheads)
+               textbullets, selflinks, iconglyphs, googleextras, avatars, emptyheads, evernotelinks, picturetwice)
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
 FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture,
@@ -32,7 +32,8 @@ FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tid
             "paraheadings": paraheadings, "entities": entities, "taglinks": taglinks, "commentstubs": commentstubs,
             "invisibles": invisibles, "proxylinks": proxylinks, "boldruns": boldruns, "pagebits": pagebits,
             "garbled": garbled, "copyrights": copyrights, "textbullets": textbullets, "selflinks": selflinks,
-            "iconglyphs": iconglyphs, "googleextras": googleextras, "avatars": avatars, "emptyheads": emptyheads}
+            "iconglyphs": iconglyphs, "googleextras": googleextras, "avatars": avatars, "emptyheads": emptyheads,
+            "evernotelinks": evernotelinks, "picturetwice": picturetwice}
 # A build runs the families named, in the order named; a note one family changed is handed to the next as it
 # left it, so one note can be cleaned by several (its plan entry says "reader+deadlinks"). Dupes families
 # go first: a note they merge or set aside is not handed on.

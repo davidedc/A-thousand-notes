@@ -7,6 +7,10 @@ clip's own address, which the note keeps on its last line; one that links elsewh
 "**[The title](…)** · example.com", as clips of a link have. A card already ("… · example.com") stays, and so
 do a link whose words are an address, one through a dead feed redirector (feedproxy.google.com), and a plain line
 that holds an address ("<https://…>": the note's only link to it).
+
+In a clip, a heading further down the first 15 lines that says the heading again in another case, level or
+emphasis ("# A SMALL PRESS" or "### *A Small Press*" under "# A small press") goes too (round 22); one that is a
+link to elsewhere stays.
 """
 import re
 from urllib.parse import urlsplit
@@ -46,18 +50,50 @@ def repeat_at(note):
                 return (i, None) if norm(l) == h and "://" not in l else None
             m = LINKED.fullmatch(l)
             if m and "![" not in m.group("label") and norm(m.group("label").replace("\\", "")) == h \
-                    and not ADDRESS.match(m.group("label")) and "feedproxy.google.com" not in m.group("url"):
+                    and not ADDRESS.match(m.group("label")) and "feedproxy.google.com" not in m.group("url") \
+                    and re.match(r"https?://", m.group("url")):
                 return i, (m.group("label").replace("\\[", "[").replace("\\]", "]"), m.group("url"))
             return None
     return None
 
 
+def again(note, lines):
+    """Indexes of headings in lines[1:16] that say the note's heading again, in a clip."""
+    h = norm(note.heading)
+    if not h or not sitemenus.source(note):
+        return []
+    src = sitemenus.source(note)
+    out = []
+    for i, l in enumerate(lines[1:16], 1):
+        if not re.match(r"^#{1,6}\s", l) or norm(l.replace("\\", "")) != h:
+            continue
+        m = LINKED.fullmatch(l)
+        if "](" in l and not (m and same_page(m.group("url"), src)):
+            continue                                  # a link elsewhere stays
+        out.append(i)
+    return out
+
+
 def is_family(note):
-    return repeat_at(note) is not None
+    return repeat_at(note) is not None or bool(again(note, note.body.split("\n")))
 
 
 def extract(note):
-    i, link = repeat_at(note)
+    r = repeat_at(note)
+    if r is None:                                     # only a heading said again further down
+        lines = note.body.split("\n")
+        drop = set(again(note, lines))
+        gone = [lines[i].strip() for i in sorted(drop)]
+        out = []
+        for i, l in enumerate(lines):
+            if i in drop or (not l.strip() and out and not out[-1].strip() and i - 1 in drop):
+                continue
+            out.append(l)
+        body = "\n".join(out)
+        return Result(note.name, "headingtwice", "the heading said again below it",
+                      body + FOOTER_SEP + note.footer if FOOTER_SEP in note.text else body,
+                      notes=[f"row: {g[:200]}\x1f" for g in gone]), None
+    i, link = r
     lines = note.body.split("\n")
     src = sitemenus.source(note) or ""
     if link and not (src and same_page(link[1], src)):
@@ -70,6 +106,10 @@ def extract(note):
     gone = lines.pop(i)
     while 1 < i < len(lines) and not lines[i].strip() and not lines[i - 1].strip():
         lines.pop(i)                                  # no double blank line where the repeat was
+    more = set(again(note, lines))
+    if more:
+        lines = [l for k, l in enumerate(lines) if k not in more]
+        lines = "\n".join(lines).replace("\n\n\n", "\n\n").split("\n")
     body = "\n".join(lines)
     layout = ("a link to the clip's own address" if link else
               "a second heading line" if gone.lstrip().startswith("#") else "a plain line")
@@ -80,7 +120,7 @@ def extract(note):
 def review_page(items, intro):
     """A light page: each note's first lines before and after, not the whole note."""
     import html
-    head = lambda t: "\n".join(t.split("\n")[:4])
+    head = lambda t: "\n".join(t.split("\n")[:16])
     rows = "".join(f"<tr><td>{html.escape(it['name'])}<br><small>{html.escape(it['layout'])}</small></td>"
                    f"<td><pre>{html.escape(head(it['before']))}</pre></td><td><pre>{html.escape(head(it['after']))}</pre></td></tr>"
                    for it in items)

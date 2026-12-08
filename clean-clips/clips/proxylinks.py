@@ -9,6 +9,7 @@ fetched (the page's address is in the link):
     https://translate.google.com/translate?sl=ja&tl=en&u=https%3A%2F%2Fexample.jp%2F        → https://example.jp/
     https://youtu.be/abc123XYZ_0?t=42                             → https://www.youtube.com/watch?v=abc123XYZ_0&t=42
     http://instagr.am/p/AbC12dE/                                  → https://www.instagram.com/p/AbC12dE/
+    https://click.linksynergy.com/fs-bin/click?id=X&RD_PARM1=https%3A%2F%2Fshop.example%2Fitem  → https://shop.example/item
 
 AMP is Google's "accelerated" copy of a page, a cache's copy is Google's saved copy, and a translator's is
 Google's translation of it. A youtu.be or instagr.am link becomes YouTube's or Instagram's usual address, so a link
@@ -35,7 +36,7 @@ AMP_HOSTS = {"amp.reddit.com": "www.reddit.com", "amp.theguardian.com": "www.the
              "amp.washingtonpost.com": "www.washingtonpost.com"}
 EXTRA_TRACKING = {"spm", "wt.mc_id", "igsh", "amp_page", "outputtype"}
 YT_KEEP = {"t", "start", "list", "index"}
-ANY = re.compile(r"(?i)google\.[a-z.]+/amp/|\.cdn\.ampproject\.org/|webcache\.googleusercontent|translate\.google|"
+ANY = re.compile(r"(?i)google\.[a-z.]+/amp/|\.cdn\.ampproject\.org/|webcache\.googleusercontent|translate\.google|linksynergy\.com|"
                  r"//amp\.|/amp\b|\.amp\b|[?&#]amp\b|youtu\.be/|instagr\.am/|[?&#](?:utm_|fbclid|gclid|igsh|spm=|wt\.mc_id|mc_[ce]id|cmpid|ncid)")
 
 
@@ -54,6 +55,13 @@ def unwrap(u):
         if m:
             t = m.group(1).strip()
             return t if re.match(r"https?://", t) else "http://" + t
+    if host in ("click.linksynergy.com", "linksynergy.com"):  # an affiliate's redirect: the shop's page is in RD_PARM1
+        q = {k.lower(): v for k, v in parse_qsl(s.query)}
+        t = q.get("rd_parm1") or q.get("murl") or ""
+        for _ in range(3):
+            if re.match(r"https?://", t):
+                return t
+            t = unquote(t)
     if re.fullmatch(r"translate\.google(?:usercontent)?\.[a-z.]+", host) and s.path in ("/translate", "/translate_c"):
         t = dict(parse_qsl(s.query)).get("u", "")
         if re.match(r"https?://", t):
@@ -147,6 +155,8 @@ def changes(note):
 def kind(old, new):
     if re.search(r"(?i)webcache\.", old):
         return "Google's cached copy"
+    if re.search(r"(?i)linksynergy\.", old):
+        return "an affiliate's redirect"
     if re.search(r"(?i)translate\.google", old):
         return "Google Translate"
     if re.search(r"(?i)youtu\.be/", old):

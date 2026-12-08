@@ -1,5 +1,6 @@
 """emptylinks: links whose address is empty, "[words]()", or goes nowhere ("[words](#)", "javascript:…",
-"about:blank"), left where a clipped page had a button or a link the clipper could not keep. FSNotes shows them
+"about:blank", Safari's "applewebdata://…" for text copied from a page), left where a clipped page had a button
+or a link the clipper could not keep. FSNotes shows them
 as links that go nowhere. A link to a place on the page ("#section") is not one of them.
 
 - A button ("Vote up", "Reply", "Show context", "❲-❳", "Copied!", "Next") goes, and so does its line when
@@ -17,7 +18,7 @@ import re
 from .common import Result
 from .furniture import keep_as_is
 
-NOWHERE = r"\s*(?:#!?/?|javascript:(?:[^()\n]|\([^()\n]*\))*|about:blank)?\s*"
+NOWHERE = r"\s*(?:#!?/?|javascript:(?:[^()\n]|\([^()\n]*\))*|about:blank|applewebdata://[^()\s]*)?\s*"
 EMPTY = re.compile(r"(?<![!\w\])])\[((?:[^\[\]\\\n]|\\.|!?\[[^\[\]\n]*\]\([^)\s]*\))*)\]\(" + NOWHERE + r"\)")
 BUTTON = re.compile(r"(?i)^(?:vote ?up|vote ?down|up ?vote|down ?vote|❲\s*[-–+]\s*❳|\[\s*[-–+]\s*\]|show context|context|"
                     r"parent|permalink|reply|replies|add comment|comment|comments|share|e-?mail|mail|print|tweet|save|"
@@ -53,6 +54,7 @@ def fix_line(line):
     if any(k == "gone" for _, k in done):
         indent = re.match(r"\s*", line).group(0)
         new = indent + re.sub(r"(?<=\S)  +(?=\S)", " ", new.strip())
+        new = re.sub(r"\s*[,;|·]$", "", new)          # no separator left at the end where a button went
     return new, done
 
 
@@ -108,7 +110,7 @@ def changes(note):
 
 
 def is_family(note):
-    if note.name in keep_as_is() or not re.search(r"\]\((?:\s*\)|#!?/?\)|javascript:|about:blank)", note.body):
+    if note.name in keep_as_is() or not re.search(r"\]\((?:\s*\)|#!?/?\)|javascript:|about:blank|applewebdata:)", note.body):
         return False
     return bool(changes(note)[1])
 
