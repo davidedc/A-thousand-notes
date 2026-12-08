@@ -12,7 +12,8 @@
   this.", "Loading…", and a "More" button alone (round 21);
 - in an Amazon clip, the shop's controls (round 23): "Add to Cart", "Add to Basket", "Add to List", "Buy Now",
   "In Stock.", "Qty:1"; in a Twitter clip, "Translate Tweet", "Show this thread", "Quote Tweet"; in a YouTube clip,
-  a "Subscribe" button with its count ("Subscribe 12K"). A control that links somewhere goes only when the note
+  a "Subscribe" button with its count ("Subscribe 12K") and an old clip's view count with its word doubled
+  ("1,234 views views", round 25). A control that links somewhere goes only when the note
   links there again;
 - in a GitHub clip, GitHub's controls (round 22): "Star 1,234", "Fork", "Watch", "Sponsor", "View code", "Go to
   file", "Add file", "Latest commit message", and the repository's tabs ("Issues", "Pull requests", "Wiki"…) as
@@ -61,7 +62,7 @@ GITHUB = re.compile(WRAP + r"(?:(?:star|unstar|fork|watch|unwatch)(?:\s+[\d,.]+k
 SITE = {"amazon.": re.compile(WRAP + r"(?:add to (?:basket|cart|list|wish ?list)|buy now|in stock\.?|qty:?\s*\d*|quantity:?\s*\d*|"
                                r"see all buying options)" + END, re.I),
         "twitter.com": re.compile(WRAP + r"(?:translate tweet|show this thread|quote tweet)" + END, re.I),
-        "youtube.com": re.compile(WRAP + r"(?:subscribed?\s+[\d.,]+\s*[km]?)" + END, re.I)}
+        "youtube.com": re.compile(WRAP + r"(?:subscribed?\s+[\d.,]+\s*[km]?|[\d.,]+\s*[km]?\s+views\s+views)" + END, re.I)}
 SITE["x.com"] = SITE["twitter.com"]
 TAB = re.compile(r"(?i)^\s*[*+-]\s+(?:code|issues|pull requests|actions|projects|wiki|security|insights|discussions)(?:\s+\d+)?\s*$")
 

@@ -13,19 +13,27 @@ second time: three or more pictures in a row, each over 100 px, the same bytes a
 with the same lines under it (its caption: "* 2 / 12 _A title_", "* 1999"), with nothing but blank lines between
 them. The pictures go with their captions; the first showing stays.
 
+A thumbnail of a bigger picture in the same clip (round 25) goes too: a picture of at most 200 px, alone on its
+line or alone inside a link, at most half as wide and half as tall as another picture of the note, of the same
+shape, the same picture when both are shrunk to 12×12 grey squares, and close to it everywhere when the big one
+is shrunk to its size (a slideshow's strip of small previews, a small preview before the picture itself). When
+several small pictures look like one big one (the steps of one diagram, renders of one scene), none goes. Moving
+pictures and nearly plain ones are left alone. Its file is set aside.
+
 Only clips; notes listed in keep-as-is.txt are left alone.
 """
 import hashlib
 import re
 from urllib.parse import unquote
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from . import sitemenus
 from .common import VAULT, Result, picture_path
 from .furniture import keep_as_is
 
 ALONE = re.compile(r"^\s*!\[[^\]]*\]\(<?([^)>\s]+)>?\)\s*$")
+LINKED = re.compile(r"^\s*\[!\[[^\]]*\]\(<?([^)>\s]+)>?\)\]\([^)\s]*\)\s*$")
 
 
 def digest(rel):
@@ -102,6 +110,84 @@ def gallery_again(lines, gone, code, rows):
     return out
 
 
+def looks(rel):
+    """(size, 12×12 grey picture as bits) of a still picture with some contrast, else None."""
+    try:
+        with Image.open(VAULT / rel) as im:
+            if getattr(im, "n_frames", 1) > 1:
+                return None
+            size, grey = im.size, list(im.convert("L").resize((12, 12)).getdata())
+    except Exception:
+        return None
+    if max(grey) - min(grey) < 30:
+        return None
+    avg = sum(grey) / len(grey)
+    return size, tuple(p > avg for p in grey)
+
+
+def on_white(rel):
+    with Image.open(VAULT / rel) as im:
+        if im.mode in ("RGBA", "LA", "P"):
+            im = im.convert("RGBA")
+            ground = Image.new("RGBA", im.size, "white")
+            ground.alpha_composite(im)
+            return ground.convert("RGB")
+        return im.convert("RGB")
+
+
+def close(small, big):
+    """True when the big picture, shrunk to the small one's size (at most 64 px), differs from it by little
+    everywhere: at 95 in 100 of its points by at most 40 of 255. Two drawings that differ in one place don't pass."""
+    try:
+        a, b = on_white(small), on_white(big)
+    except Exception:
+        return False
+    w, h = a.size
+    k = min(1.0, 64 / max(w, h))
+    size = (max(1, round(w * k)), max(1, round(h * k)))
+    d = sorted(max(px) for px in ImageChops.difference(a.resize(size, Image.LANCZOS), b.resize(size, Image.LANCZOS)).getdata())
+    return d[int(len(d) * .95)] <= 40
+
+
+def thumbnails(lines, gone, code, rows):
+    """Indexes of pictures that are a small copy (at most 200 px) of one bigger picture of the same note, which
+    has no other small copy: several small pictures that all look like one big one are drawings of one kind, not
+    its thumbnails."""
+    pics = []
+    for i, l in enumerate(lines):
+        m = ALONE.match(l) or LINKED.match(l)
+        if i == 0 or i in gone or i in code or not m:
+            continue
+        rel = picture_path(m.group(1))
+        if rel and rel.startswith("assets/"):
+            lk = looks(rel)
+            if lk:
+                pics.append((i, rel, lk, digest(rel)))
+    like = {}
+    for i, rel, ((w, h), bits), dg in pics:
+        if max(w, h) > 200:
+            continue
+        like[i] = [(j, rel2, (w2, h2), dg2) for j, rel2, ((w2, h2), bits2), dg2 in pics
+                   if j != i and w * 2 <= w2 and h * 2 <= h2 and abs(w / h - w2 / h2) < 0.05
+                   and sum(a != b for a, b in zip(bits, bits2)) <= 6]
+    small_of = {}                                        # a big picture's bytes -> the bytes of its small copies
+    for i, found in like.items():
+        for _, _, _, dg2 in found:
+            small_of.setdefault(dg2, set()).add(next(dg for j, _, _, dg in pics if j == i))
+    out = set()
+    for i, found in like.items():
+        bigs = {dg2 for _, _, _, dg2 in found}
+        if len(bigs) != 1 or len(small_of[next(iter(bigs))]) != 1:
+            continue
+        j, rel2, (w2, h2), _ = found[0]
+        rel = next(r for k, r, _, _ in pics if k == i)
+        (w, h) = next(lk[0] for k, _, lk, _ in pics if k == i)
+        if close(rel, rel2):
+            out.add(i)
+            rows.append((f"{lines[i].strip()[:150]} │ {w}×{h}, a small copy of {rel2.rsplit('/', 1)[-1]} ({w2}×{h2})", rel))
+    return out
+
+
 def changes(note):
     lines = note.body.split("\n")
     drop, rows, prev, code = set(), [], None, False
@@ -127,6 +213,7 @@ def changes(note):
             continue                                  # the picture kept stays the one to compare with
         prev = (i, h)
     drop |= gallery_again(lines, drop, code_lines(lines), rows)
+    drop |= thumbnails(lines, drop, code_lines(lines), rows)
     out = []
     for i, l in enumerate(lines):
         if i in drop or (not l.strip() and out and not out[-1].strip() and (i - 1 in drop or i + 1 in drop)):
