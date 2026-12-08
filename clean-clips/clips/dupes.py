@@ -144,6 +144,45 @@ def bookmark_groups(notes):
     return out
 
 
+TASK = re.compile(r"(?i)^(?:done|todo|to do|check|send|add|download|read|look|watch|try|buy|get|make|ask|email|write|"
+                  r"fix|remember|post|share|print|install|order|call|extract|convert|save|find|study|review|follow|"
+                  r"consider|investigate|use|implement|port|translate|compare|contact|reply|answer|learn|test)\b")
+
+
+def copy_groups(notes):
+    """A short note whose page another note holds in full: the same address (a page, not a site's front page nor a
+    Google search), every word of the short one in the full one (three at most aside), no picture in the short
+    one, and the full one more than twice as long. The full note is kept (it comes first). A short note headed as
+    a task of yours ("DONE add …", "check this out …", "send …") is not one: it says what to do with the page."""
+    from urllib.parse import urlsplit
+    from . import sitemenus
+
+    def words(n):
+        t = re.sub(r"!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|https?://\S+", " ", "\n".join(n.body.split("\n")[1:]))
+        return set(re.findall(r"[a-zA-Z]{3,}", t.lower()))
+    by = defaultdict(list)
+    for name, note in notes.items():
+        src = sitemenus.source(note)
+        if not src:
+            continue
+        u = urlsplit(src)
+        host = (u.hostname or "").lower()
+        if not (u.path.strip("/") or u.query) or re.match(r"^(?:www\.)?google\.", host):
+            continue
+        by[(host.removeprefix("www.") + u.path.rstrip("/") + ("?" + u.query if u.query else "")).lower()].append(name)
+    out = {}
+    for key, names in by.items():
+        if len(names) < 2:
+            continue
+        ws = {n: words(notes[n]) for n in names}
+        full = max(sorted(names), key=lambda n: len(ws[n]))
+        short = [n for n in sorted(names) if n != full and len(ws[n] - ws[full]) <= 3 and not PICTURE.search(notes[n].body)
+                 and len(ws[full]) > 2 * max(1, len(ws[n])) and not TASK.match(notes[n].heading.strip())]
+        if short:
+            out[key] = [full] + short
+    return out
+
+
 def different_notes(ns, address):
     """Whether notes citing the same page are different notes: two headings written by hand that say different
     things (two ideas from one article, a task about the page beside a clip of it), not the page's title twice
@@ -221,7 +260,7 @@ def page_groups(notes):
     return out
 
 
-def merge(names, notes, linked, pages=False, cards=False, relink=False):
+def merge(names, notes, linked, pages=False, cards=False, relink=False, keep_first=False):
     """(base name, new text, added [(src, rel)], removed names, flags) for one group, or (None, reason).
     With relink, a note other notes link may be merged away: build points their links at the kept note."""
     for n in names:
@@ -230,9 +269,11 @@ def merge(names, notes, linked, pages=False, cards=False, relink=False):
     ns = [notes[n] for n in names]
     done = re.compile(r"^(?:DONE|done|Done)\b")
     ranked = sorted(ns, key=lambda n: (cards and not done.match(n.heading), not own_heading(n), dates(n)[0] or "9999", n.name))
+    if keep_first:                                       # the grouping chose the note to keep
+        ranked = [notes[names[0]]] + [n for n in ranked if n.name != names[0]]
     base, others = ranked[0], ranked[1:]
     flags = []
-    if not pages and not cards and sum(1 for n in ns if own_heading(n)) > 1:
+    if not pages and not cards and not keep_first and sum(1 for n in ns if own_heading(n)) > 1:
         flags.append("more than one heading written by hand: the others are kept as lines under the card")
     text, tags = split_tags(base.text)
     for n in others:
@@ -246,6 +287,7 @@ def merge(names, notes, linked, pages=False, cards=False, relink=False):
         squash = lambda h: re.sub(r"[\W_]+", "", re.sub(r"\s+-\s+IMDb$|^(?:DONE|done|Done)\b:?", "", h)).lower()
         card_title = re.search(r"^\*\*\[(.*?)\]\(", base.text, re.M)
         if (own_heading(n) and n.heading != base.heading and not pages
+                and not (keep_first and (squash(n.heading) in squash(base.heading) or squash(base.heading) in squash(n.heading)))
                 and not (cards and (squash(n.heading) in squash(base.heading)
                                     or (card_title and squash(n.heading) == squash(card_title.group(1)))))):
             extra.append(n.heading)
@@ -253,7 +295,14 @@ def merge(names, notes, linked, pages=False, cards=False, relink=False):
         body = n.body.split("\n")[1:]
         own_text = [l for l in body if l.strip() and l.strip() not in mine and l.strip() not in base_lines
                     and not PICTURE.search(l)]
-        if own_text and pages:                            # the page as it was that day: listed, not carried
+        if own_text and keep_first:                       # the full copy has its words: only new links are carried
+            linking = [l for l in own_text if any(u not in base.text for u in re.findall(r"https?://[^\s)\]>]+", l))]
+            if linking:
+                base_lines.update(l.strip() for l in linking)
+                extra.append("\n".join(linking))
+                flags.append(f"link carried from {n.name}: {linking[0].strip()[:80]}")
+            own_text = [l for l in own_text if l not in linking]
+        if own_text and (pages or keep_first):           # the page as it was that day: listed, not carried
             for l in own_text[:5]:
                 flags.append(f"only in {n.name} (set aside, not carried): {l.strip()[:90]}")
         elif own_text:
@@ -323,7 +372,7 @@ def build_plan(notes, log=print, grouping=groups):
     out, skipped = [], []
     for tid, g in sorted(grouping(notes).items()):
         r, why = merge(g, notes, linked, pages=grouping in (page_groups, exact_groups), cards=grouping is card_groups,
-                       relink=grouping in (exact_groups, bookmark_groups))
+                       relink=grouping in (exact_groups, bookmark_groups, copy_groups), keep_first=grouping is copy_groups)
         if r is None:
             skipped.append((g, why))
             continue

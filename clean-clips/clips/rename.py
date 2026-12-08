@@ -125,10 +125,13 @@ def build(log=print):
         if not base:
             skipped.append((old, "no name from the heading"))
             continue
-        if base.lower() == old.lower() or re.sub(r"-\d+$", "", old).lower() == base.lower():
+        same = base.lower() == old.lower() or re.sub(r"-\d+$", "", old).lower() == base.lower()
+        if same and (re.search(r"[a-z]", old) or not re.search(r"[a-z]", base)):
             continue                                 # its name already says what its heading says
-        new, k = base, 2
-        while new.lower() in taken:
+        new, k = base, 2                             # (a name in capitals takes its heading's case, and keeps its number)
+        if same and old.lower().startswith(base.lower()):
+            new = base + old[len(base):]
+        while new.lower() in taken and new.lower() != old.lower():
             new, k = f"{base}-{k}", k + 1
         taken.add(new.lower())
         todo.append({"old": old, "new": new, "heading": heading, "sha1_before": sha1(VAULT / f"{old}.md"),
@@ -173,6 +176,11 @@ def _set_times(p, created, modified):
     os.utime(p, (modified, modified))
 
 
+def other(p, q):
+    """Whether p is taken by a file that is not q: on a disk that ignores case, "NOTE.md" is "Note.md"."""
+    return p.exists() and not (q.exists() and os.path.samefile(p, q))
+
+
 def apply(yes=False):
     whole = json.loads(PLAN.read_text(encoding="utf-8"))
     plan, linkers = whole["renames"], whole.get("linkers", [])
@@ -183,7 +191,8 @@ def apply(yes=False):
     for r in plan:
         if not (VAULT / f"{r['old']}.md").is_file() or sha1(VAULT / f"{r['old']}.md") != r["sha1_before"]:
             problems.append(f"changed since the build: {r['old']}.md")
-        if (VAULT / f"{r['new']}.md").exists() or (VAULT / "assets" / r["new"]).exists():
+        if (other(VAULT / f"{r['new']}.md", VAULT / f"{r['old']}.md")
+                or other(VAULT / "assets" / r["new"], VAULT / "assets" / r["old"])):
             problems.append(f"name taken since the build: {r['new']}")
         if r["has_folder"] != (VAULT / "assets" / r["old"]).is_dir():
             problems.append(f"folder changed since the build: assets/{r['old']}")
@@ -241,7 +250,7 @@ def undo(yes=False):
         print("check only: add --yes to undo")
         return
     for r in done:
-        if r in edited or (VAULT / f"{r['old']}.md").exists():
+        if r in edited or other(VAULT / f"{r['old']}.md", VAULT / f"{r['new']}.md"):
             continue
         new, old = VAULT / f"{r['new']}.md", VAULT / f"{r['old']}.md"
         os.rename(new, old)

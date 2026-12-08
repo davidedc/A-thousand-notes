@@ -4,7 +4,8 @@
     Copyright © 2020 Example Studio. All rights reserved.
     _Copyright 1999-2018 Jane Doe_
 
-Only a line of its own in a clip's last 25 lines goes. A licence notice stays: a line with a licence named on
+A blog's "Powered by WordPress" (Blogger, Tumblr, Octopress…), "Theme by …" and "Blog at WordPress.com" line
+goes too (round 21). Only a line of its own in a clip's last 25 lines goes. A licence notice stays: a line with a licence named on
 it or within six lines of it (a README's "MIT License", "Permission is hereby granted", the GNU or Free Software
 Foundation, Creative Commons). So do quotes, code, tables and notes listed in keep-as-is.txt.
 """
@@ -16,6 +17,9 @@ from .furniture import keep_as_is
 
 COPY = re.compile(r"(?i)^\s*[*_]*(?:copyright\s*)?(?:©|\(c\)|&copy;)\s*(?:copyright\s*)?(?:\d{4}\s*[-–]\s*)?\d{4}\b.{0,120}$|"
                   r"^\s*[*_]*copyright\s+(?:\d{4}\s*[-–]\s*)?\d{4}\b.{0,120}$|^.{0,100}\ball rights reserved\.?[*_]*\s*$")
+FOOT = re.compile(r"(?i)^\s*[*_]*(?:(?:proudly )?powered by (?:\[|\*\*)?(?:wordpress|blogger|tumblr|octopress|jekyll|ghost|squarespace|"
+                  r"hugo|medium|wix|weebly|typepad|movable type|reddit|wordads)|theme(?: designed)? by .{1,60}|"
+                  r"(?:create a free website or )?blog at wordpress\.com\.?)(?:[^\n]{0,80})$")
 LICENCE = re.compile(r"(?i)free software foundation|permission is hereby granted|licen[cs]e|\bgnu\b|\bmit\b|apache|"
                      r"creative commons|\bcc[- ]by")
 TAIL = 25
@@ -32,7 +36,7 @@ def changes(note):
             code = not code
             continue
         if (i == 0 or code or i < end - TAIL or l.startswith(("    ", "\t")) or l.lstrip().startswith((">", "|"))
-                or not COPY.search(l) or LICENCE.search("\n".join(lines[max(1, i - 6):i + 7]))):
+                or not (COPY.search(l) or FOOT.search(l)) or LICENCE.search("\n".join(lines[max(1, i - 6):i + 7]))):
             continue                                  # a project's licence notice, with its licence near it, stays
         drop.add(i)
         gone.append(l.strip())
@@ -47,7 +51,7 @@ def changes(note):
 
 
 def is_family(note):
-    if note.name in keep_as_is() or not sitemenus.source(note) or not re.search(r"(?i)©|\(c\)|copyright|rights reserved", note.body):
+    if note.name in keep_as_is() or not sitemenus.source(note) or not re.search(r"(?i)©|\(c\)|copyright|rights reserved|powered by|theme by|blog at", note.body):
         return False
     return bool(changes(note)[1])
 
