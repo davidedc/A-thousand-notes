@@ -10,7 +10,8 @@ from . import (addresscard, addresses, amazon, anchormarks, ampersands, autolink
                emptyheadings, emptylinks, emptyrows, excerptcard, mastodon, mobilelinks, pagechrome, stackexchange, footnotes, headingtwice, htmlfix, imdb, leftovers, licences, linkcard, notetweet, oldfiles, reader, retitle, review, related, repeats, rules, series, shortlinks,
                quoteedges, signatures, sitemenus, sitename, tags, tco, tidy, twice, tweetheading, twitter, urlheading, vimeo, youtube, ytcard, ytheading,
                reddit, wikichrome, postnav, searchtitle, githubchrome, listnumbers, lonedots, paraheadings, entities,
-               taglinks, commentstubs, invisibles, proxylinks, boldruns, pagebits, garbled)
+               taglinks, commentstubs, invisibles, proxylinks, boldruns, pagebits, garbled, copyrights,
+               textbullets, selflinks, iconglyphs)
 from .common import FOOTER_SEP, LINK, PICTURE, TAG_LINE, VAULT, WORK, Note, picture_path, picture_ref, sha1
 
 FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tidy": tidy, "imdb": imdb, "vimeo": vimeo, "furniture": furniture,
@@ -30,7 +31,8 @@ FAMILIES = {"youtube": youtube, "twitter": twitter, "notetweet": notetweet, "tid
             "githubchrome": githubchrome, "listnumbers": listnumbers, "lonedots": lonedots,
             "paraheadings": paraheadings, "entities": entities, "taglinks": taglinks, "commentstubs": commentstubs,
             "invisibles": invisibles, "proxylinks": proxylinks, "boldruns": boldruns, "pagebits": pagebits,
-            "garbled": garbled}
+            "garbled": garbled, "copyrights": copyrights, "textbullets": textbullets, "selflinks": selflinks,
+            "iconglyphs": iconglyphs}
 # A build runs the families named, in the order named; a note one family changed is handed to the next as it
 # left it, so one note can be cleaned by several (its plan entry says "reader+deadlinks"). Dupes families
 # go first: a note they merge or set aside is not handed on.

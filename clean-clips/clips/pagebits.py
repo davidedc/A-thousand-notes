@@ -5,12 +5,19 @@
   post", "Subscribe", with its "Enter your email address" and "Sign up" lines;
 - an advert's label: "Advertisement", "Advertisements", "Report this ad", "Sponsored", "Ad by …";
 - the page's own controls: "Skip to footer", "Scroll to top", "Back to top", "Top of page", "Close Menu";
-- a browser's excuse: "Your browser does not support Java applets. Click here to get Java…".
+- a browser's excuse: "Your browser does not support Java applets. Click here to get Java…";
+- a share button or the like: "Share this story", "Bookmark", "Follow", "Listen", "Open in app", "More from Some
+  Magazine" (round 20);
+- an embed's placeholder, where a video or a post was shown: "embed", "[Video]", "Embedded content" (round 20); a
+  link to the video itself stays.
+
+A relative time that links an article (a search result's date) stays: it is the note's link to it.
 
 Only clips (notes with a source address) are read. A line with more on it stays, and so do code, HTML shown as
 text, and notes listed in keep-as-is.txt.
 """
 import re
+from urllib.parse import urlsplit
 
 from . import sitemenus
 from .common import Result
@@ -30,6 +37,9 @@ KINDS = [
                                      r"ad by [\w .&-]{1,30}|paid content|promoted")),
     ("a page control", re.compile(r"skip to (?:main )?(?:content|navigation|footer|search)|jump to (?:navigation|search|content)|"
                                   r"(?:scroll|back|go) to top|top of (?:the )?page|close menu|open menu|toggle navigation")),
+    ("a share button", re.compile(r"share(?: this(?: story| post| article| page)?)?|bookmark|follow|listen|save|"
+                                  r"more from [A-Z][\w .&-]{1,30}|open in app|member-only story|get the app|top highlight|sign in")),
+    ("an embed's placeholder", re.compile(r"embed|embedded (?:video|content|tweet)|\[(?:video|embedded content|embed)\]")),
     ("a browser's excuse", re.compile(r"your browser does(?: not|n.t) support .{1,140}|"
                                       r"(?:you need to |please )?enable javascript .{0,120}|this (?:site|page) requires javascript.{0,80}")),
 ]
@@ -42,6 +52,13 @@ def kind_of(line):
         return None
     for k, rx in LINE.items():
         if rx.fullmatch(s):
+            link = re.search(r"\]\((https?://[^)\s]*)\)", s)
+            if k == "an embed's placeholder" and link:
+                return None                           # a link to the video itself stays
+            if k == "a relative time" and link and urlsplit(link.group(1)).path.strip("/"):
+                return None                           # the only link to an article stays
+            if k == "a share button" and s.startswith("#") and re.search(r"(?i)more from", s):
+                return None                           # a heading over the site's other articles stays with them
             return k
     return None
 
