@@ -4,8 +4,9 @@ The heading takes the whole title, Markdown removed, when it starts with the cut
 or link's title over 160 characters is cut at a word again; a line of the owner's text is taken only up to 110
 characters (a longer one is a sentence, not a title, and the heading stays).
 
-Posts quoted in their heading ("<author> on Twitter: “…”", "… on Instagram: "…"") are cut by design and stay,
-as do headings that are an address. Every note changed is marked for a new name.
+A post quoted in its heading ("… on Instagram: "…"", "Someone: "…"") takes the whole post only when it fits in
+160 characters (round 24); a longer one stays cut, and a tweet's heading ("<author> on Twitter: “…”") is cut by
+design and stays. Headings that are an address stay. Every note changed is marked for a new name.
 """
 import re
 
@@ -23,9 +24,12 @@ def norm(s):
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
+TWEET = re.compile(r"\bon (?:Twitter|X)\b")
+
+
 def stem_of(heading):
     h = heading.strip()
-    if not CUT.search(h) or POST.search(h) or re.match(r"(?i)https?://|www\.", h):
+    if not CUT.search(h) or TWEET.search(h) or re.match(r"(?i)https?://|www\.", h):
         return None
     stem = CUT.sub("", h).rstrip(" -–—:,;")
     return stem if len(stem) >= 20 else None
@@ -40,7 +44,7 @@ def candidates(note):
         m = CARD.match(line) or LINK_WORDS.match(line)
         if m:
             yield m.group(1).replace("\\[", "[").replace("\\]", "]").strip(), 160
-        if not line.startswith(("![", "[![")):
+        elif not line.startswith(("![", "[![", "**[")):    # a card's line is not the owner's
             yield plain(line), 110                     # the owner's own line: only when it reads as a title
 
 
@@ -54,6 +58,8 @@ def full_title(note):
                 continue
             if len(c) > longest and longest < 160:
                 continue
+            if POST.search(stem) and (len(c) > 160 or longest < 160 or CUT.search(c)):
+                continue                               # a post: whole, from its card, or it stays cut
             if len(c) > longest:
                 c = c[:longest + 1]
                 c = c[:c.rfind(" ")].rstrip(" ,;:-–—") + "…"
@@ -65,6 +71,8 @@ def extract(note):
     title = full_title(note)
     if not title:
         return None, "the whole title is not in the note"
+    if title == note.heading.strip():
+        return None, "already as whole as it is kept"
     lines = note.body.split("\n")
     lines[0] = f"# {title}"
     body = "\n".join(lines)
