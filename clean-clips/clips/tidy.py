@@ -7,6 +7,8 @@
 * Redirect links: Google's /url?q= and /imgres?imgrefurl=, YouTube's /redirect?q=, Facebook's
   l.php?u=, Tumblr's t.umblr.com/redirect?z= links become the address they lead to (it is in the link
   itself: nothing is fetched).
+* A browser's highlight of a quote (round 26): "#:~:text=…" at the end of an address goes ("page#:~:text=some%20words"
+  becomes "page"; "page#part:~:text=…" becomes "page#part").
 * Tracking parameters: utm_…, fbclid, gclid, igshid, Mailchimp's and others are dropped from links;
   si and feature only from YouTube and Spotify links. A feed's tracking left as text right after a link
   (":+somefeed+(Some+Feed)&utm_content=…", where the link was cut at its "?") goes too.
@@ -134,7 +136,16 @@ def target_of(url):
     return t if t and re.match(r"https?://", t) else None
 
 
+def no_highlight(url):
+    """The address without a browser's highlight of a quote (Chrome's "#:~:text=…")."""
+    i = url.find(":~:")
+    if i < 0 or "#" not in url[:i + 1]:
+        return url
+    return url[:i].rstrip("#")
+
+
 def fix_url(url):
+    url = no_highlight(url)
     t = target_of(url)
     if t:
         return fix_url(md_url(t).replace("<", "%3C").replace(">", "%3E"))
@@ -162,7 +173,7 @@ def fix_urls(line):
     line = FEED_TAIL.sub("", line)
 
     def one(m):
-        u = m.group(0)
+        u = no_highlight(m.group(0))                 # first: a highlighted quote may end in "." or ","
         tail = ""
         while u and u[-1] in TRAIL:
             u, tail = u[:-1], u[-1] + tail
