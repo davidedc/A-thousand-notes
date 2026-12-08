@@ -6,6 +6,9 @@ words in it and its site), cut at a word within 80 characters. A line that says 
 when no line says more, the first address gives its last word and its site ("Lamp · example.com"),
 or its site alone. The text itself is left as it is.
 
+A copy merged into the note keeps its own footer above the note's ("___", then "Also saved in Apple Notes ·
+created …"): that is not the note's text, and its lines are never read for a heading (round 27).
+
 Notes that are only pictures are not here (`described` titles them from the pictures), and neither are
 clips of a tweet (`twitter` makes them a card) nor notes that are only a heading. Every note changed is
 marked for a new name.
@@ -52,6 +55,18 @@ IMAGE = re.compile(r"\.(?:jpe?g|png|gif|webp|bmp|heic)(?:[?#]|$)|googleuserconte
                    r"|media\.tumblr\.com|img\.\w+\.\w+|i\.imgur\.com|pbs\.twimg\.com", re.I)
 
 
+MERGED = ("Also saved in Apple Notes", "Imported from Apple Notes")
+
+
+def own_lines(note):
+    """The body's lines after the heading, up to the footer of a copy merged into the note."""
+    lines = note.body.split("\n")[1:]
+    for i, l in enumerate(lines):
+        if l.strip() == "___" and next((x.strip() for x in lines[i + 1:] if x.strip()), "").startswith(MERGED):
+            return lines[:i]
+    return lines
+
+
 def says_nothing(t):
     from .described import says_nothing as file_name
     return bool(SAYS_NOTHING.match(t.strip())) or file_name(t)
@@ -61,7 +76,7 @@ def title_of(note):
     """The heading the first line of the note's text that says something gives it, and where it came from;
     or (None, why). A line that only repeats a file name, a signature or an e-mail address is passed over."""
     first_url = None
-    for line in note.body.split("\n")[1:]:
+    for line in own_lines(note):
         s = line.strip()
         if not s or PICTURE.fullmatch(s) or re.fullmatch(r"\[\s*!\[[^\]]*\]\([^)]*\)\s*\]\([^)]*\)", s):
             continue
@@ -92,7 +107,7 @@ def title_of(note):
 def is_family(note):
     if not SAYS_NOTHING.match(note.heading.strip()):
         return False
-    lines = [l.strip() for l in note.body.split("\n")[1:] if l.strip()]
+    lines = [l.strip() for l in own_lines(note) if l.strip()]
     return bool(lines) and not all(PICTURE.fullmatch(l) or l.startswith("[![") for l in lines)
 
 

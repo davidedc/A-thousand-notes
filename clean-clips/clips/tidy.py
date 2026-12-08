@@ -21,6 +21,8 @@
 * Google search links keep only the search (q, and tbm, tbs, start, imgrc when there), without the
   browser's parameters (client=safari, rls, ie, oe, source, ved, biw, bih, sa, ei…).
 * A Tumblr dashboard link that wraps a post (/dashboard/iframe?src=…) becomes the post's address.
+* A wiki's link to a page that was never written (a "red link": "…?title=Some_page&action=edit&redlink=1", which
+  opens the form to write it) becomes its words (round 27).
 * Runs of three or more blank lines become one.
 
 The rest of the note is left as it is; a line emptied by a dropped picture goes, with the blank line
@@ -166,6 +168,10 @@ def fix_url(url):
     return base + ("?" + sep.join(keep) if keep else "") + (hashmark + frag)
 
 
+RED_LINK = re.compile(r"(?<!!)\[((?:[^\[\]\\]|\\.)+)\]\((https?://[^)\s]*\?(?=[^)\s]*\baction=edit\b)(?=[^)\s]*\bredlink=1\b)[^)\s]*)"
+                      r"(?:\s+\"[^\"]*\")?\)")
+
+
 FEED_TAIL = re.compile(r"(?<=\))(?::\+[^\s\[\]]*?)?&utm_[a-z]+=[^\s\[\]]*")   # a feed's tracking cut off its link
 
 
@@ -264,6 +270,10 @@ def extract(note):
                 continue                       # a blank line that would double up where a picture went
         else:
             removed_since_text = False
+        if RED_LINK.search(line):
+            for m in RED_LINK.finditer(line):
+                changes.append(f"link: to a wiki page never written, now its words: {m.group(1)[:80]}")
+            line = RED_LINK.sub(lambda m: m.group(1), line)
         if FEED_TAIL.search(line):
             changes.append(f"link: a feed's tracking after it dropped: {FEED_TAIL.search(line).group(0)[:80]}")
         new = fix_urls(line)

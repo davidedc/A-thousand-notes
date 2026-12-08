@@ -8,6 +8,11 @@ clip's own address, which the note keeps on its last line; one that links elsewh
 do a link whose words are an address, one through a dead feed redirector (feedproxy.google.com), and a plain line
 that holds an address ("<https://…>": the note's only link to it).
 
+A link card's quote that says no more than the heading goes too (round 27): an old Google Notebook bookmark kept
+your comment as the note's heading and again as the quote under its card ("# A tool for drawing maps", then the
+card, then "> A tool for drawing maps"). A quote of several lines loses only a first line that repeats the
+heading; one that says more stays.
+
 In a clip, a heading further down the first 15 lines that says the heading again in another case, level or
 emphasis ("# A SMALL PRESS" or "### *A Small Press*" under "# A small press") goes too (round 22); one that is a
 link to elsewhere stays.
@@ -74,15 +79,42 @@ def again(note, lines):
     return out
 
 
+CARD_LINE = re.compile(r"^\*\*\[(?:[^\]\\]|\\.)*\]\(\S+\)\*\*")
+BETWEEN = re.compile(r"^(?:<?https?://\S+>?|\*This link no longer works.*\*)$")
+
+
+def quote_again(note, lines):
+    """Index of a card's first quote line that says only the heading again, or None."""
+    h = norm(note.heading)
+    if not h:
+        return None
+    for i, l in enumerate(lines[1:7], 1):
+        if not CARD_LINE.match(l.strip()):
+            continue
+        for j in range(i + 1, min(len(lines), i + 4)):
+            s = lines[j].strip()
+            if s.startswith(">"):
+                q = s.lstrip("> ").strip()
+                return j if q and norm(q) == h and "](" not in q else None
+            if s and not BETWEEN.match(s):
+                return None
+        return None
+    return None
+
+
 def is_family(note):
-    return repeat_at(note) is not None or bool(again(note, note.body.split("\n")))
+    lines = note.body.split("\n")
+    return repeat_at(note) is not None or bool(again(note, lines)) or quote_again(note, lines) is not None
 
 
 def extract(note):
     r = repeat_at(note)
-    if r is None:                                     # only a heading said again further down
+    if r is None:                                     # only a heading said again further down, or a quote
         lines = note.body.split("\n")
         drop = set(again(note, lines))
+        q = quote_again(note, lines)
+        if q is not None:
+            drop.add(q)
         gone = [lines[i].strip() for i in sorted(drop)]
         out = []
         for i, l in enumerate(lines):
@@ -90,7 +122,9 @@ def extract(note):
                 continue
             out.append(l)
         body = "\n".join(out)
-        return Result(note.name, "headingtwice", "the heading said again below it",
+        layout = ("the heading said again in the card's quote" if quote_again(note, lines) is not None and len(drop) == len(
+            [k for k in drop if not lines[k].strip() or lines[k].lstrip().startswith(">")]) else "the heading said again below it")
+        return Result(note.name, "headingtwice", layout,
                       body + FOOTER_SEP + note.footer if FOOTER_SEP in note.text else body,
                       notes=[f"row: {g[:200]}\x1f" for g in gone]), None
     i, link = r
