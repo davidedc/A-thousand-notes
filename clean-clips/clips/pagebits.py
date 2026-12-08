@@ -10,6 +10,10 @@
   Magazine" (round 20);
 - WordPress's like button and the page's loading lines: "Like this:", "Like Loading…", "Be the first to like
   this.", "Loading…", and a "More" button alone (round 21);
+- in an Amazon clip, the shop's controls (round 23): "Add to Cart", "Add to Basket", "Add to List", "Buy Now",
+  "In Stock.", "Qty:1"; in a Twitter clip, "Translate Tweet", "Show this thread", "Quote Tweet"; in a YouTube clip,
+  a "Subscribe" button with its count ("Subscribe 12K"). A control that links somewhere goes only when the note
+  links there again;
 - in a GitHub clip, GitHub's controls (round 22): "Star 1,234", "Fork", "Watch", "Sponsor", "View code", "Go to
   file", "Add file", "Latest commit message", and the repository's tabs ("Issues", "Pull requests", "Wiki"…) as
   plain list items, two or more together; a commit line that names its author or hash, and a README's links,
@@ -54,6 +58,11 @@ KINDS = [
 LINE = {k: re.compile(WRAP + r"(?:" + rx.pattern + r")" + END, re.I) for k, rx in KINDS}
 GITHUB = re.compile(WRAP + r"(?:(?:star|unstar|fork|watch|unwatch)(?:\s+[\d,.]+k?)?|sponsor|view code|go to file|add file|"
                     r"jump to file|latest commit message)" + END, re.I)
+SITE = {"amazon.": re.compile(WRAP + r"(?:add to (?:basket|cart|list|wish ?list)|buy now|in stock\.?|qty:?\s*\d*|quantity:?\s*\d*|"
+                               r"see all buying options)" + END, re.I),
+        "twitter.com": re.compile(WRAP + r"(?:translate tweet|show this thread|quote tweet)" + END, re.I),
+        "youtube.com": re.compile(WRAP + r"(?:subscribed?\s+[\d.,]+\s*[km]?)" + END, re.I)}
+SITE["x.com"] = SITE["twitter.com"]
 TAB = re.compile(r"(?i)^\s*[*+-]\s+(?:code|issues|pull requests|actions|projects|wiki|security|insights|discussions)(?:\s+\d+)?\s*$")
 
 
@@ -93,6 +102,10 @@ def changes(note):
     lines = note.body.split("\n")
     host = (urlsplit(sitemenus.source(note) or "").hostname or "").lower()
     gh = github_bits(lines) if host.endswith("github.com") else {}
+    for key, rx in SITE.items():
+        if key in host if key.endswith(".") else (host == key or host.endswith("." + key)):
+            gh.update({i: "the site's controls" for i, l in enumerate(lines) if i and rx.fullmatch(l.strip())
+                       and all(note.body.count(u) > 1 for u in re.findall(r"\]\((https?://[^)\s]+)\)", l))})
     out, gone, code, after = [lines[0]], [], False, False
     for n, l in enumerate(lines[1:], 1):
         if l.lstrip().startswith("```"):

@@ -21,10 +21,16 @@ any note, whole lines only, outside code:
   "Pull requests", "Marketplace", "Explore", "Pricing", "Signed in as …", "Your profile", "Sign out",
   "Watching / Not watching / Ignoring …", "Star 12", "Fork", when the note has three or more such lines.
 
+- in a clip, a site's footer laid out as a list (round 23): three or more lines in a row that are each a short
+  link (up to four words: "About", "Contact Us", "Privacy Policy", "Careers", "Advertise"), two or more of them
+  and a third of them the site's own pages of that kind, with little of the note after it (under 120 words);
+  a heading of up to four words right over it goes with it.
+
 Notes listed in keep-as-is.txt are left alone. A © line stays, even with a legal link in it.
 """
 import re
 
+from . import sitemenus
 from .common import Result
 from .furniture import keep_as_is
 
@@ -111,6 +117,40 @@ def rule_of(line, github=False):
     return None
 
 
+ITEM = re.compile(r"^\s*(?:[*+-]\s+)?\[([^\[\]\n]{1,40})\]\((https?://[^)\s]+)\)\s*$")
+CORP = re.compile(r"(?i)\b(?:privacy|terms|cookies?|about|contact|careers|jobs|advertis\w*|press|sitemap|site map|faq|help|"
+                  r"accessibility|legal|imprint|impressum|rss|newsletters?|media kit|work with us|community guidelines|ethics|"
+                  r"do not sell|licensing|dmca)\b")
+
+
+def short_item(line):
+    m = ITEM.match(line)
+    return m if m and len(m.group(1).split()) <= 4 else None
+
+
+def footer_lists(lines):
+    """Indexes of a site's footer laid out as a list near the clip's end, with a short heading right over it."""
+    out, i, n = set(), 1, len(lines)
+    while i < n:
+        if not short_item(lines[i]):
+            i += 1
+            continue
+        j, items = i, []
+        while j < n and (not lines[j].strip() or short_item(lines[j])):
+            if lines[j].strip():
+                items.append(j)
+            j += 1
+        corp = sum(1 for k in items if CORP.search(short_item(lines[k]).group(1)))
+        after = re.sub(r"\]\([^)]*\)|https?://\S+", " ", " ".join(x for x in lines[j:] if not short_item(x)))
+        if len(items) >= 3 and corp >= 2 and corp * 3 >= len(items) and len(re.findall(r"[A-Za-z]{2,}", after)) < 120:
+            out.update(items)
+            above = next((k for k in range(i - 1, 0, -1) if lines[k].strip()), None)
+            if above and re.match(r"^#{1,6}\s+[^\[\]()]{1,40}$", lines[above].strip()) and len(lines[above].split()) <= 5:
+                out.add(above)
+        i = j
+    return out
+
+
 def is_github(note):
     top = "\n".join(note.body.split("\n")[:12])
     return bool(re.search(r"\]\(https?://(?:www\.)?github\.com/[\w.-]+/[\w.-]+", top) or "](https://github.com/" in top)
@@ -131,6 +171,16 @@ def changes(note):
     for menu in ("github menu", "reddit levels"):      # alone, either could be a line of the note's own text
         if sum(1 for r in marks.values() if r == menu) < 3:
             marks = {i: r for i, r in marks.items() if r != menu}
+    if sitemenus.source(note):
+        code_lines = set()
+        for i, l in enumerate(lines):
+            if l.lstrip().startswith("```"):
+                code = not code
+            if code:
+                code_lines.add(i)
+        for i in footer_lists(lines):
+            if i not in code_lines:
+                marks.setdefault(i, "a footer list")
     for i, l in enumerate(lines):                    # an empty bullet inside a menu goes with it
         if l.strip() == "*" and marks.get(i - 1) == "github menu" and marks.get(i + 1) == "github menu":
             marks[i] = "github menu"
@@ -144,7 +194,8 @@ def is_family(note):
     return any(w in b for w in ("twitter app", "for windows", "permalink", "filed", "post tags", "leave a", "will not be published",
                                 "newsletter", "follow us", "like us", "cookie", "privacy", "terms", "by using", "by continuing",
                                 "github.com", "legal", "gdpr", "notify me", "save my name", "post your answer",
-                                "more comment", "level ", "logged in")) and bool(changes(note)[1])
+                                "more comment", "level ", "logged in", "about", "contact", "faq", "careers", "advertis",
+                                "press", "rss")) and bool(changes(note)[1])
 
 
 def extract(note):
